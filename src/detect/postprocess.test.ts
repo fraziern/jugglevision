@@ -61,6 +61,36 @@ describe('postprocess', () => {
     expect(dets.map((d) => d.box)).toEqual([{ x1: 570, y1: 150, x2: 630, y2: 210 }]);
   });
 
+  it('end-to-end layout: also drops padding-only boxes before the cap', () => {
+    // prettier-ignore
+    const data = new Float32Array([
+      150, 20, 160, 30, 0.99, 32, // padding only
+      95, 95, 105, 105, 0.8, 32,
+      195, 145, 205, 155, 0.7, 32,
+    ]);
+    const dets = postprocess(data, [1, 3, 6], lb, 1920, 1080, { ...balls, maxDetections: 1 });
+    expect(dets.map((d) => d.box)).toEqual([{ x1: 570, y1: 150, x2: 630, y2: 210 }]);
+  });
+
+  it('a padding-only box cannot suppress an in-frame box it overlaps in the padding', () => {
+    const { data, dims } = raw([
+      [100, 66, 20, 20, cocoClass.sportsBall, 0.95], // y 56..76: mostly padding (top is 70)
+      [100, 60, 20, 10, cocoClass.sportsBall, 0.9], // y 55..65: padding only, overlaps it
+    ]);
+    const dets = postprocess(data, dims, lb, 1920, 1080, balls);
+    expect(dets).toHaveLength(1);
+    expect(dets[0]?.score).toBeCloseTo(0.95, 6);
+  });
+
+  it('edge boxes are compared after clamping (documented difference from Ultralytics)', () => {
+    // Input x [-10,30] and [0,40] (IoU 0.6 < 0.7) become [0,30] and [0,40] (IoU 0.75).
+    const { data, dims } = raw([
+      [10, 160, 40, 20, cocoClass.sportsBall, 0.9],
+      [20, 160, 40, 20, cocoClass.sportsBall, 0.8],
+    ]);
+    expect(postprocess(data, dims, lb, 1920, 1080, balls)).toHaveLength(1);
+  });
+
   it('clamps boxes to the frame and drops boxes entirely in the padding', () => {
     const { data, dims } = raw([
       [2, 75, 10, 10, cocoClass.sportsBall, 0.9], // overhangs the top-left corner

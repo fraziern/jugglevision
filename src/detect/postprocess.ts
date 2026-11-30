@@ -29,6 +29,11 @@ function clampBox(box: Box, widthPx: number, heightPx: number): Box {
 /**
  * Model output → detections in source (unmirrored video) pixels: decode either layout,
  * NMS if raw, undo the letterbox, clamp to the frame, and drop boxes with no area left.
+ *
+ * Unlike Ultralytics, NMS runs on the clamped video-pixel boxes. That only differs at frame
+ * edges: two boxes overhanging the same edge overlap more once clamped, so one may be
+ * suppressed (for balls that's almost always a duplicate), and a box lying only in the
+ * padding can no longer suppress an in-frame one.
  */
 export function postprocess(
   data: Float32Array,

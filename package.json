@@ -5,6 +5,9 @@
   "description": "Browser app that tracks LED juggling balls and scores throw peaks against virtual targets.",
   "license": "AGPL-3.0-only",
   "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
