@@ -20,7 +20,7 @@ python training/smoke_test.py
 npm run build      # output: dist/
 ```
 
-Vite copies `public/` into `dist/`, so the exported models end up in `dist/models/`. Which models a deployment ships, possibly only the default chosen in step 1.4, is still to be decided. Ship only the ones the app uses.
+Vite copies `public/` into `dist/`, so the exported models end up in `dist/models/`. _(From step 1.3)_ onnxruntime-web fetches its `.wasm` files from a CDN by default; the app should point `wasmPaths` at copies served from this site instead, so a deployment makes no third-party requests. Those files then need deploying too. Which models a deployment ships, possibly only the default chosen in step 1.4, is still to be decided. Ship only the ones the app uses.
 
 ## 2. Host `dist/`
 
@@ -28,16 +28,16 @@ Upload the contents of `dist/` to the web root, or to a subpath (see _Base path_
 
 ### Requirements
 
-| Requirement                                                                                                                   | Why                                                                                                                                                              |
-| ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **HTTPS** (or `localhost`)                                                                                                    | Browsers only allow camera access (`getUserMedia`) and WebGPU on secure pages.                                                                                   |
-| Correct MIME types: `.js` as `text/javascript`, `.wasm` as `application/wasm`                                                 | Module scripts and the ONNX Runtime WASM backend won't load otherwise. Most hosts do this already.                                                               |
-| `.onnx` served as binary (`application/octet-stream`), not compressed twice                                                   | Model download. Brotli/gzip are fine if the host sets `Content-Encoding` correctly.                                                                              |
-| _(from step 1.3, to be confirmed)_ `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` | Only needed if the WASM fallback uses multiple threads (SharedArrayBuffer). Step 1.3 will record whether this is required. GitHub Pages can't set these headers. |
+| Requirement                                                                                                                   | Why                                                                                                                                                                                                                                                                                           |
+| ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **HTTPS** (or `localhost`)                                                                                                    | Browsers only allow camera access (`getUserMedia`) and WebGPU on secure pages.                                                                                                                                                                                                                |
+| Correct MIME types: `.js` as `text/javascript`, `.wasm` as `application/wasm`                                                 | Module scripts and the ONNX Runtime WASM backend won't load otherwise. Most hosts do this already.                                                                                                                                                                                            |
+| `.onnx` served as binary (`application/octet-stream`), not compressed twice                                                   | Model download. Brotli/gzip are fine if the host sets `Content-Encoding` correctly.                                                                                                                                                                                                           |
+| _(from step 1.3, to be confirmed)_ `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` | Only needed if the WASM fallback uses multiple threads (SharedArrayBuffer). Step 1.3 will record whether this is required. GitHub Pages can't set these headers; the usual workaround there is a service worker such as coi-serviceworker, or `Cross-Origin-Embedder-Policy: credentialless`. |
 
 ### Base path
 
-The build assumes the site is served from `/`. To serve from a subpath (e.g. `https://user.github.io/juggle-targets/`), build with `npx vite build --base=/juggle-targets/`.
+The build assumes the site is served from `/`. To serve from a subpath (e.g. `https://user.github.io/juggle-targets/`), build with `npm run build -- --base=/juggle-targets/` (keeps the type-check). Code must build asset URLs, including the models, from `import.meta.env.BASE_URL`, not `/`.
 
 ### Caching
 

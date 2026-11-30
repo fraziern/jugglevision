@@ -38,16 +38,15 @@ export function postprocess(
   sourceHeightPx: number,
   opts: PostprocessOptions = defaultPostprocess,
 ): Detection[] {
-  const decoded =
-    detectLayout(dims) === 'raw'
-      ? nms(decodeRaw(data, dims, opts), opts.iouThreshold) // sorted by score
-      : decodeEnd2End(data, dims, opts).sort((a, b) => b.score - a.score);
-  const out: Detection[] = [];
+  const raw = detectLayout(dims) === 'raw';
+  const decoded = raw ? decodeRaw(data, dims, opts) : decodeEnd2End(data, dims, opts);
+  // Map to the frame first and drop boxes that lie only in the padding, so they neither
+  // cost NMS time nor use up the maxDetections budget.
+  const inFrame: Detection[] = [];
   for (const det of decoded) {
-    // Cap after dropping boxes in the padding, so they don't use up the budget.
-    if (out.length >= opts.maxDetections) break;
     const box = clampBox(inputToSource(det.box, lb), sourceWidthPx, sourceHeightPx);
-    if (box.x2 > box.x1 && box.y2 > box.y1) out.push({ ...det, box });
+    if (box.x2 > box.x1 && box.y2 > box.y1) inFrame.push({ ...det, box });
   }
-  return out;
+  if (raw) return nms(inFrame, opts.iouThreshold, opts.maxDetections); // sorted by score
+  return inFrame.sort((a, b) => b.score - a.score).slice(0, opts.maxDetections);
 }

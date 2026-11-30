@@ -6,7 +6,7 @@ import type { Box } from './types';
  */
 export interface Letterbox {
   sizePx: number;
-  /** Fit scale before rounding the scaled size to whole pixels. */
+  /** Fit scale before rounding (informational): map boxes with scaleX/scaleY, not this. */
   scale: number;
   /**
    * Actual per-axis scales after rounding (scaledWidthPx / srcWidthPx etc.): the image is
