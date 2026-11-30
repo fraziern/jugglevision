@@ -164,9 +164,11 @@ describe('mergeDetections', () => {
 
   it('the jump cap includes its limit', () => {
     const red = b('red', 0, 0, 20, 20); // centre 10,10
-    expect(mergeDetections([red], [det(330, 0, 350, 20)], J)[0]?.ball).toBe('red'); // 330 px
-    expect(mergeDetections([red], [det(331, 0, 351, 20)], J)[0]?.ball).toBe('red'); // kept...
-    expect(mergeDetections([red], [det(331, 0, 351, 20)], J)[0]?.x1).toBe(0); // ...unmoved
+    expect(mergeDetections([red], [det(330, 0, 350, 20)], J)).toEqual([b('red', 330, 0, 350, 20)]);
+    expect(mergeDetections([red], [det(331, 0, 351, 20)], J)).toEqual([
+      red,
+      b('unknown', 331, 0, 351, 20),
+    ]);
   });
 
   it('reach is twice the larger side: within reach beats nearer but out of reach', () => {
