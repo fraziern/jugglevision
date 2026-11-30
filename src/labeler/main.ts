@@ -500,10 +500,32 @@ function updateFrameUi(): void {
   updateProgress();
 }
 
+/** Step 4.2's goal for accepted frames across all clips. */
+const targetFrames = 300;
+/** Accepted frames per clip; the open clip's entry follows its labels as they change. */
+const frameCounts = new Map<string, number>();
+
+function clipOptionText(clip: string): string {
+  const n = frameCounts.get(clip) ?? 0;
+  return n > 0 ? `${clip} (${String(n)})` : clip;
+}
+
+function totalText(): string {
+  let total = 0;
+  for (const n of frameCounts.values()) total += n;
+  return `All clips: ${String(total)} / ${String(targetFrames)} frames`;
+}
+
 function updateProgress(): void {
   const labels = state.labels;
+  if (labels !== null && frameCounts.get(labels.clip) !== labels.frames.length) {
+    frameCounts.set(labels.clip, labels.frames.length);
+    for (const option of el.clipSelect.options) {
+      if (option.value === labels.clip) option.textContent = clipOptionText(labels.clip);
+    }
+  }
   if (labels === null) {
-    el.progress.textContent = '–';
+    el.progress.textContent = totalText();
     el.frameList.replaceChildren();
     return;
   }
@@ -516,7 +538,8 @@ function updateProgress(): void {
     }
   }
   el.progress.textContent =
-    `${String(labels.frames.length)} frames, ${String(boxes)} boxes\n` +
+    `${totalText()}\n` +
+    `This clip: ${String(labels.frames.length)} frames, ${String(boxes)} boxes\n` +
     ballIds.map((id) => `${id} ${String(counts[id])}`).join(' · ');
   const currentKey = state.shownT === null ? '' : frameKey(state.shownT);
   el.frameList.replaceChildren(
@@ -874,12 +897,25 @@ async function start(): Promise<void> {
     showError(err);
     return;
   }
+  // Count every clip's accepted frames for the total (a few small JSON files).
+  await Promise.all(
+    clips
+      .filter((c) => c.hasLabels)
+      .map(async (c) => {
+        try {
+          frameCounts.set(c.name, (await loadLabels(c.name))?.frames.length ?? 0);
+        } catch (err) {
+          console.warn(`labels of ${c.name} unreadable`, err);
+        }
+      }),
+  );
   for (const clip of clips) {
     const option = document.createElement('option');
     option.value = clip.name;
-    option.textContent = clip.hasLabels ? `${clip.name} ✓` : clip.name;
+    option.textContent = clipOptionText(clip.name);
     el.clipSelect.append(option);
   }
+  el.progress.textContent = totalText();
   if (clips.length === 0) {
     el.message.textContent = 'No clips in fixtures-private/.';
     return;
