@@ -25,39 +25,51 @@ DEFAULT_SIZES = [320, 416]
 DEFAULT_OPSET = 17
 
 
+def export_onnx(model, imgsz: int, opset: int, end2end: bool, target: Path) -> Path:
+    """Exports a loaded Ultralytics model to ONNX in the browser's format and moves it to target.
+
+    Static 1x3xSxS input, fp32: simplest for ORT Web; the browser letterboxes to S. With
+    end2end (YOLO26's NMS-free head) the output is final boxes [1, 300, 6]; YOLO11 has no
+    such head, and its raw [1, 4 + classes, N] output needs NMS.
+    """
+    exported = Path(
+        model.export(
+            format="onnx",
+            imgsz=imgsz,
+            opset=opset,
+            # onnxslim 0.1.99 segfaults here on Windows; ORT applies the same graph
+            # optimisations at session creation, so skipping it costs little.
+            simplify=False,
+            dynamic=False,
+            batch=1,
+            end2end=end2end,
+            device="cpu",
+        )
+    ).resolve()  # may be relative to the cwd
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # Every size exports to the same <weights>.onnx, so move it before the next export.
+    shutil.move(exported, target)
+    return target
+
+
 def export(model_name: str, imgsz: int, opset: int) -> Path:
     from ultralytics import YOLO  # imported late so --help works without ultralytics
 
     WEIGHTS_DIR.mkdir(parents=True, exist_ok=True)
-    MODELS_DIR.mkdir(parents=True, exist_ok=True)
     # Ultralytics downloads missing official weights into the working directory.
     cwd = os.getcwd()
     os.chdir(WEIGHTS_DIR)
     try:
         model = YOLO(f"{model_name}.pt")
-        # Static 1x3xSxS input, fp32: simplest for ORT Web; the browser letterboxes to S.
-        exported = WEIGHTS_DIR / Path(
-            model.export(
-                format="onnx",
-                imgsz=imgsz,
-                opset=opset,
-                # onnxslim 0.1.99 segfaults here on Windows; ORT applies the same graph
-                # optimisations at session creation, so skipping it costs little.
-                simplify=False,
-                dynamic=False,
-                batch=1,
-                # YOLO26 has an NMS-free head: export it end-to-end, giving final boxes
-                # [1, 300, 6]. YOLO11 has no such head; its raw [1, 84, N] output needs NMS.
-                end2end=model_name.startswith("yolo26"),
-                device="cpu",
-            )
-        )  # may be relative to WEIGHTS_DIR, the cwd during export
+        return export_onnx(
+            model,
+            imgsz,
+            opset,
+            end2end=model_name.startswith("yolo26"),
+            target=MODELS_DIR / f"{model_name}-{imgsz}.onnx",
+        )
     finally:
         os.chdir(cwd)
-    target = MODELS_DIR / f"{model_name}-{imgsz}.onnx"
-    # Every size exports to the same <model>.onnx, so move it before the next export.
-    shutil.move(exported, target)
-    return target
 
 
 def main() -> None:
