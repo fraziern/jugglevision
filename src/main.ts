@@ -80,6 +80,15 @@ detection.onResult = () => {
   // A paused frame isn't redrawn by the frame loop, so show its boxes now.
   if (activeSource?.video.paused === true) videoCanvas.draw();
 };
+detection.onStatusChange = () => {
+  for (const [label, value] of detection.hudLines()) hud.set(label, value);
+  videoCanvas.draw(); // boxes may have been cleared
+  // A paused clip presents no new frame, so detect the one on screen once the model is ready.
+  const video = activeSource?.video;
+  if (detection.isReady && video?.paused === true) {
+    detection.detectFrame(video, video.currentTime);
+  }
+};
 void detection.configure();
 
 scheduler.onFrame((frame) => {

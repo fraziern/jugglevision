@@ -17,11 +17,18 @@ export async function createWithFallback<T>(
         fallbackReason: 'WebGPU is not available in this browser',
       };
     }
+    let reason: string;
     try {
       return { value: await create('webgpu'), backend: 'webgpu', fallbackReason: null };
     } catch (err) {
-      const reason = `WebGPU failed: ${err instanceof Error ? err.message : String(err)}`;
+      reason = `WebGPU failed: ${err instanceof Error ? err.message : String(err)}`;
+    }
+    try {
       return { value: await create('wasm'), backend: 'wasm', fallbackReason: reason };
+    } catch (err) {
+      // Both failed (likely the model itself): report both, not just the WASM error.
+      const wasmReason = err instanceof Error ? err.message : String(err);
+      throw new Error(`WASM failed: ${wasmReason}; ${reason}`, { cause: err });
     }
   }
   return { value: await create('wasm'), backend: 'wasm', fallbackReason: null };

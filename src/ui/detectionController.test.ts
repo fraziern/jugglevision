@@ -1,0 +1,202 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DetectionResult, Detector, DetectorConfig, DetectorReady } from '../detect/detector';
+import { DetectorResetError } from '../detect/workerDetector';
+import { DetectionController } from './detectionController';
+
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (err: unknown) => void;
+}
+
+function deferred<T>(): Deferred<T> {
+  let resolve: (value: T) => void = () => undefined;
+  let reject: (err: unknown) => void = () => undefined;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+/** Detector whose init/detect calls the test settles by hand. */
+class FakeDetector implements Detector {
+  readonly inits: Deferred<DetectorReady>[] = [];
+  readonly detects: { mediaTimeSec: number; done: Deferred<DetectionResult> }[] = [];
+  disposed = 0;
+
+  init(): Promise<DetectorReady> {
+    const d = deferred<DetectorReady>();
+    this.inits.push(d);
+    return d.promise;
+  }
+
+  detect(bitmap: ImageBitmap, mediaTimeSec: number): Promise<DetectionResult> {
+    bitmap.close();
+    const done = deferred<DetectionResult>();
+    this.detects.push({ mediaTimeSec, done });
+    return done.promise;
+  }
+
+  dispose(): void {
+    this.disposed++;
+    for (const d of this.inits) d.reject(new DetectorResetError());
+    for (const d of this.detects) d.done.reject(new DetectorResetError());
+  }
+}
+
+const readyInfo: DetectorReady = { backend: 'webgpu', fallbackReason: null, initMs: 1 };
+const result = (t: number, n = 3): DetectionResult => ({
+  mediaTimeSec: t,
+  detections: Array.from({ length: n }, () => ({
+    box: { x1: 0, y1: 0, x2: 10, y2: 10 },
+    score: 0.9,
+    classId: 32,
+  })),
+  preMs: 1,
+  inferMs: 5,
+  postMs: 0.1,
+});
+
+/** Lets queued promise callbacks (createImageBitmap → detect → then) run. */
+const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+let bitmapCloses = 0;
+let pendingBitmap: Deferred<ImageBitmap> | null = null;
+
+beforeEach(() => {
+  bitmapCloses = 0;
+  pendingBitmap = null;
+  vi.stubGlobal('createImageBitmap', () => {
+    const bitmap = {
+      width: 10,
+      height: 10,
+      close: () => {
+        bitmapCloses++;
+      },
+    };
+    if (pendingBitmap !== null) return pendingBitmap.promise.then(() => bitmap);
+    return Promise.resolve(bitmap);
+  });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function setup(): {
+  controller: DetectionController;
+  detector: FakeDetector;
+  video: HTMLVideoElement;
+  modelSelect: HTMLSelectElement;
+} {
+  const modelSelect = document.createElement('select');
+  const off = document.createElement('option');
+  off.value = 'off';
+  modelSelect.append(off);
+  const backendSelect = document.createElement('select');
+  for (const value of ['webgpu', 'wasm']) {
+    const o = document.createElement('option');
+    o.value = value;
+    backendSelect.append(o);
+  }
+  const detector = new FakeDetector();
+  const controller = new DetectionController({ modelSelect, backendSelect }, detector, '/');
+  const video = document.createElement('video');
+  Object.defineProperty(video, 'videoWidth', { value: 1920 });
+  Object.defineProperty(video, 'videoHeight', { value: 1080 });
+  return { controller, detector, video, modelSelect };
+}
+
+async function readyController(): Promise<ReturnType<typeof setup>> {
+  const s = setup();
+  const configuring = s.controller.configure();
+  s.detector.inits[0]?.resolve(readyInfo);
+  await configuring;
+  return s;
+}
+
+describe('DetectionController', () => {
+  it('a seek or source switch during model loading does not leave it stuck loading', async () => {
+    const { controller, detector } = setup();
+    const configuring = controller.configure();
+    controller.clearResults(); // e.g. ?clip= opens a clip, or a seek, while the model loads
+    detector.inits[0]?.resolve(readyInfo);
+    await configuring;
+    expect(controller.isReady).toBe(true);
+    expect(controller.hudLines()[0]).toEqual(['detector', 'webgpu · yolo26n-320']);
+  });
+
+  it('keeps one detection in flight even across seeks, and drops pre-seek results', async () => {
+    const { controller, detector, video } = await readyController();
+    controller.detectFrame(video, 1);
+    await flush();
+    controller.clearResults(); // seek
+    controller.detectFrame(video, 5); // must not queue a second detection
+    await flush();
+    expect(detector.detects).toHaveLength(1);
+    detector.detects[0]?.done.resolve(result(1));
+    await flush();
+    expect(controller.detections).toHaveLength(0); // pre-seek result dropped
+    controller.detectFrame(video, 5);
+    await flush();
+    expect(detector.detects).toHaveLength(2);
+    detector.detects[1]?.done.resolve(result(5, 2));
+    await flush();
+    expect(controller.detections).toHaveLength(2);
+  });
+
+  it('a reconfigure while a frame is being captured closes that frame instead of sending it', async () => {
+    const { controller, detector, video } = await readyController();
+    pendingBitmap = deferred<ImageBitmap>();
+    controller.detectFrame(video, 1);
+    const reconfiguring = controller.configure(); // e.g. backend switched to WASM
+    pendingBitmap.resolve({} as ImageBitmap);
+    await flush();
+    expect(detector.detects).toHaveLength(0);
+    expect(bitmapCloses).toBe(1);
+    detector.inits[1]?.resolve({ ...readyInfo, backend: 'wasm' });
+    await reconfiguring;
+    pendingBitmap = null;
+    controller.detectFrame(video, 2);
+    await flush();
+    expect(detector.detects).toHaveLength(1);
+  });
+
+  it('a failing detection stops detecting and reports the error', async () => {
+    const { controller, detector, video } = await readyController();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    controller.detectFrame(video, 1);
+    await flush();
+    detector.detects[0]?.done.reject(new Error('device lost'));
+    await flush();
+    expect(controller.isReady).toBe(false);
+    expect(controller.hudLines()[0]?.[1]).toMatch(/device lost/);
+    controller.detectFrame(video, 2);
+    await flush();
+    expect(detector.detects).toHaveLength(1);
+  });
+
+  it('reports status changes (loading, ready) so the HUD and a paused frame can react', async () => {
+    const { controller, detector } = setup();
+    const onStatusChange = vi.fn();
+    controller.onStatusChange = onStatusChange;
+    const configuring = controller.configure();
+    expect(onStatusChange).toHaveBeenCalledTimes(1); // loading
+    detector.inits[0]?.resolve(readyInfo);
+    await configuring;
+    expect(onStatusChange).toHaveBeenCalledTimes(2); // ready
+  });
+
+  it('Off disposes the detector and shows placeholders', async () => {
+    const { controller, detector, modelSelect } = await readyController();
+    modelSelect.value = 'off';
+    await controller.configure();
+    expect(detector.disposed).toBeGreaterThan(0);
+    expect(controller.hudLines()).toEqual([
+      ['detector', 'off'],
+      ['detect ms', '–'],
+      ['balls', '–'],
+    ]);
+  });
+});

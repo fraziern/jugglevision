@@ -38,6 +38,13 @@ describe('createWithFallback', () => {
     });
   });
 
+  it('when both backends fail, the error reports both reasons', async () => {
+    const create = vi.fn((backend: Backend) => Promise.reject(new Error(`${backend} broke`)));
+    await expect(createWithFallback('webgpu', true, create)).rejects.toThrow(
+      /wasm broke.*webgpu broke/,
+    );
+  });
+
   it('a WASM failure is not retried', async () => {
     const create = vi.fn(() => Promise.reject(new Error('wasm broke')));
     await expect(createWithFallback('wasm', true, create)).rejects.toThrow('wasm broke');

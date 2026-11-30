@@ -33,13 +33,15 @@ function post(msg: FromWorker): void {
 }
 
 async function loadModel(url: string): Promise<Uint8Array> {
+  const missing = `Model ${url} not found. Run training/export.py first.`;
   const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(
-      `Model ${url} not found (HTTP ${String(response.status)}). Run training/export.py first.`,
-    );
-  }
-  return new Uint8Array(await response.arrayBuffer());
+  // The Vite dev server answers a missing file with index.html and status 200.
+  const contentType = response.headers.get('content-type') ?? '';
+  if (!response.ok || contentType.includes('text/html')) throw new Error(missing);
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  // An ONNX model is a protobuf whose first field is ir_version (field 1, varint): 0x08.
+  if (bytes[0] !== 0x08) throw new Error(`${missing} (the file is not an ONNX model)`);
+  return bytes;
 }
 
 async function init(config: DetectorConfig): Promise<FromWorker> {
