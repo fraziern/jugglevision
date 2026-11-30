@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DetectionResult, Detector, DetectorReady } from '../detect/detector';
+import type { DetectionResult, Detector, DetectorConfig, DetectorReady } from '../detect/detector';
 import { DetectorResetError } from '../detect/workerDetector';
 import { DetectionController } from './detectionController';
 
@@ -26,7 +26,10 @@ class FakeDetector implements Detector {
   readonly detects: { mediaTimeSec: number; done: Deferred<DetectionResult> }[] = [];
   disposed = 0;
 
-  init(): Promise<DetectorReady> {
+  readonly configs: DetectorConfig[] = [];
+
+  init(config: DetectorConfig): Promise<DetectorReady> {
+    this.configs.push(config);
     const d = deferred<DetectorReady>();
     this.inits.push(d);
     return d.promise;
@@ -89,6 +92,7 @@ function setup(): {
   detector: FakeDetector;
   video: HTMLVideoElement;
   modelSelect: HTMLSelectElement;
+  classSelect: HTMLSelectElement;
 } {
   const modelSelect = document.createElement('select');
   const off = document.createElement('option');
@@ -115,7 +119,7 @@ function setup(): {
   const video = document.createElement('video');
   Object.defineProperty(video, 'videoWidth', { value: 1920 });
   Object.defineProperty(video, 'videoHeight', { value: 1080 });
-  return { controller, detector, video, modelSelect };
+  return { controller, detector, video, modelSelect, classSelect };
 }
 
 async function readyController(): Promise<ReturnType<typeof setup>> {
@@ -127,6 +131,27 @@ async function readyController(): Promise<ReturnType<typeof setup>> {
 }
 
 describe('DetectionController', () => {
+  it('keeps only sports balls by default; "All (debug)" re-inits keeping every class', async () => {
+    const { detector, classSelect } = await readyController();
+    expect(detector.configs[0]?.classIds).toEqual([32]);
+    classSelect.value = 'all';
+    classSelect.dispatchEvent(new Event('change'));
+    expect(detector.configs).toHaveLength(2);
+    expect(detector.configs[1]?.classIds).toBeNull();
+  });
+
+  it('the HUD balls line counts only sports balls when other classes are shown', async () => {
+    const { controller, detector, video } = await readyController();
+    controller.detectFrame(video, 1);
+    await flush();
+    const mixed = result(1, 2);
+    mixed.detections.push({ box: { x1: 0, y1: 0, x2: 5, y2: 5 }, score: 0.9, classId: 0 });
+    detector.detects[0]?.done.resolve(mixed);
+    await flush();
+    expect(controller.detections).toHaveLength(3);
+    expect(controller.hudLines().find(([label]) => label === 'balls')?.[1]).toBe('2');
+  });
+
   it('a seek or source switch during model loading does not leave it stuck loading', async () => {
     const { controller, detector } = setup();
     const configuring = controller.configure();
