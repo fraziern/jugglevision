@@ -363,7 +363,7 @@ async function suggestFromModel(force: boolean): Promise<void> {
     console.error('Model suggestion failed', err);
     return;
   }
-  el.modelStatus.textContent = modelStatusText;
+  if (seq === suggestSeq) el.modelStatus.textContent = modelStatusText; // not an older run's
   // Never while busy: accept() may be saving the boxes on screen. A pan isn't an edit.
   const editing = state.drag !== null && state.drag.kind !== 'pan';
   const stillHere = seq === suggestSeq && state.shownT === t && isPaused() && !state.busy;
@@ -371,7 +371,10 @@ async function suggestFromModel(force: boolean): Promise<void> {
   if (!force && state.status !== 'suggested' && state.status !== 'none') return;
   // Existing boxes keep their indices in the merge, so the selection stays valid.
   const usable = detected.filter((d) => isUsableBox({ ball: 'unknown', ...d }));
-  state.boxes = mergeDetections(state.boxes, usable);
+  const { w, h } = videoSize();
+  // Jump cap for leftover boxes: covers most balls in carry-over's window; a faster one
+  // falls back to its stale box plus an 'unknown' model box, both visible to fix.
+  state.boxes = mergeDetections(state.boxes, usable, 0.15 * Math.hypot(w, h));
   if (force) {
     edited();
   } else {

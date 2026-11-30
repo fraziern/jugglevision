@@ -118,46 +118,63 @@ describe('boxEdit', () => {
 });
 
 describe('mergeDetections', () => {
+  const J = 330; // maxJumpPx: 15% of a 1080p frame's diagonal, as the labeller uses
   const det = (x1: number, y1: number, x2: number, y2: number) => ({ x1, y1, x2, y2 });
 
   it('moves each box to its nearest detection, keeping the ball', () => {
     const current = [b('red', 100, 100, 120, 120), b('green', 300, 100, 320, 120)];
-    const merged = mergeDetections(current, [det(305, 104, 327, 126), det(96, 98, 118, 121)]);
+    const merged = mergeDetections(current, [det(305, 104, 327, 126), det(96, 98, 118, 121)], J);
     expect(merged).toEqual([b('red', 96, 98, 118, 121), b('green', 305, 104, 327, 126)]);
   });
 
   it('keeps boxes the model missed', () => {
     const current = [b('blue', 100, 100, 120, 120), b('red', 500, 100, 520, 120)];
-    const merged = mergeDetections(current, [det(503, 101, 523, 121)]);
+    const merged = mergeDetections(current, [det(503, 101, 523, 121)], J);
     expect(merged).toEqual([b('blue', 100, 100, 120, 120), b('red', 503, 101, 523, 121)]);
   });
 
   it('adds detections beyond the boxes as unknown', () => {
     const current = [b('red', 500, 100, 520, 120)];
-    const merged = mergeDetections(current, [det(900, 500, 920, 520), det(503, 101, 523, 121)]);
+    const merged = mergeDetections(current, [det(900, 500, 920, 520), det(503, 101, 523, 121)], J);
     expect(merged).toEqual([b('red', 503, 101, 523, 121), b('unknown', 900, 500, 920, 520)]);
   });
 
-  it('a box beyond reach still takes a leftover detection (fast ball), nearest first', () => {
+  it('a box beyond reach still takes a leftover detection within maxJumpPx (fast ball)', () => {
     const current = [b('red', 100, 100, 120, 120), b('green', 1000, 100, 1020, 120)];
-    const merged = mergeDetections(current, [det(400, 300, 420, 320), det(1600, 900, 1620, 920)]);
-    expect(merged).toEqual([b('red', 400, 300, 420, 320), b('green', 1600, 900, 1620, 920)]);
+    const merged = mergeDetections(
+      current,
+      [det(300, 200, 320, 220), det(1250, 150, 1270, 170)],
+      J,
+    );
+    expect(merged).toEqual([b('red', 300, 200, 320, 220), b('green', 1250, 150, 1270, 170)]);
+  });
+
+  it("a far false positive doesn't take a missed ball's identity", () => {
+    const current = [b('red', 100, 100, 120, 120)];
+    const merged = mergeDetections(current, [det(1500, 800, 1520, 820)], J);
+    expect(merged).toEqual([b('red', 100, 100, 120, 120), b('unknown', 1500, 800, 1520, 820)]);
+  });
+
+  it('with more boxes than leftover detections, the nearest box wins', () => {
+    const current = [b('red', 100, 100, 120, 120), b('green', 400, 100, 420, 120)];
+    const merged = mergeDetections(current, [det(560, 100, 580, 120)], J);
+    expect(merged).toEqual([b('red', 100, 100, 120, 120), b('green', 560, 100, 580, 120)]);
   });
 
   it('reach is twice the larger side: within reach beats nearer but out of reach', () => {
     const red = b('red', 0, 0, 100, 100); // centre 50,50; reach 200
     const green = b('green', 270, 40, 290, 60); // centre 280,50; reach max(60, 40) = 60
     const x = det(190, 40, 210, 60); // centre 200,50: 150 px from red, 80 px from green
-    expect(mergeDetections([red, green], [x])).toEqual([b('red', 190, 40, 210, 60), green]);
+    expect(mergeDetections([red, green], [x], J)).toEqual([b('red', 190, 40, 210, 60), green]);
   });
 
   it('gives a detection to only one box: the nearer', () => {
     const current = [b('red', 100, 100, 120, 120), b('green', 130, 100, 150, 120)];
-    const merged = mergeDetections(current, [det(128, 100, 148, 120)]);
+    const merged = mergeDetections(current, [det(128, 100, 148, 120)], J);
     expect(merged).toEqual([b('red', 100, 100, 120, 120), b('green', 128, 100, 148, 120)]);
   });
 
   it('with no boxes yet, every detection is unknown', () => {
-    expect(mergeDetections([], [det(1, 2, 11, 12)])).toEqual([b('unknown', 1, 2, 11, 12)]);
+    expect(mergeDetections([], [det(1, 2, 11, 12)], J)).toEqual([b('unknown', 1, 2, 11, 12)]);
   });
 });
