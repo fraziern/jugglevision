@@ -300,6 +300,8 @@ function enterFrame(): void {
 const suggestModel = { url: '/fixtures-private/models/ball-416.onnx', inputSizePx: 416 };
 const detector = new WorkerDetector();
 let modelReady = false;
+/** Status line while the model works; a failed run shows its error until the next success. */
+let modelStatusText = '';
 /** Bumped per request so only the latest model result is applied. */
 let suggestSeq = 0;
 
@@ -312,7 +314,8 @@ async function initModel(): Promise<void> {
       classIds: [0], // the fine-tuned model's only class: ball
     });
     modelReady = true;
-    el.modelStatus.textContent = `Model: ball-${String(suggestModel.inputSizePx)} (${ready.backend})`;
+    modelStatusText = `Model: ball-${String(suggestModel.inputSizePx)} (${ready.backend})`;
+    el.modelStatus.textContent = modelStatusText;
     if (el.modelAuto.checked && (state.status === 'suggested' || state.status === 'none')) {
       void suggestFromModel(false);
     }
@@ -360,11 +363,15 @@ async function suggestFromModel(force: boolean): Promise<void> {
     console.error('Model suggestion failed', err);
     return;
   }
-  const stillHere = seq === suggestSeq && state.shownT === t && isPaused() && state.drag === null;
-  if (!stillHere) return;
+  el.modelStatus.textContent = modelStatusText;
+  // Never while busy: accept() may be saving the boxes on screen. A pan isn't an edit.
+  const editing = state.drag !== null && state.drag.kind !== 'pan';
+  const stillHere = seq === suggestSeq && state.shownT === t && isPaused() && !state.busy;
+  if (!stillHere || editing) return;
   if (!force && state.status !== 'suggested' && state.status !== 'none') return;
-  state.boxes = mergeDetections(state.boxes, detected).filter(isUsableBox);
-  state.selected = null;
+  // Existing boxes keep their indices in the merge, so the selection stays valid.
+  const usable = detected.filter((d) => isUsableBox({ ball: 'unknown', ...d }));
+  state.boxes = mergeDetections(state.boxes, usable);
   if (force) {
     edited();
   } else {
@@ -406,10 +413,11 @@ async function accept(): Promise<void> {
     return;
   }
   state.busy = true;
+  const boxes = state.boxes.map((b) => ({ ...b })); // what the user saw when accepting
   try {
     setSaveStatus('saving frame…');
     await saveFrameImage(clip, frameKey(t), await captureJpeg());
-    state.labels = upsertFrame(labels, { tSec: t, boxes: state.boxes });
+    state.labels = upsertFrame(labels, { tSec: t, boxes });
     state.drafts.delete(frameKey(t));
     state.status = 'accepted';
     queueSave();

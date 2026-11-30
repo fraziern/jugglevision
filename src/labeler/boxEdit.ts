@@ -149,8 +149,11 @@ export function carryOver(
  * Combines model detections with the boxes already on a frame (carried over, or the user's).
  * Each existing box takes the nearest unclaimed detection within its reach (twice its larger
  * side, at least minReachPx, between centres): the detection's position with the box's ball.
- * Existing boxes no detection matched stay as they are (the model may have missed a ball);
- * unmatched detections are added as 'unknown' (the model has one class, no identities).
+ * Then boxes still unmatched take the nearest leftover detection at any distance: a fast ball
+ * can outrun a carried-over guess, and a stale box plus an 'unknown' duplicate is worse.
+ * Boxes left over stay as they are (the model may have missed a ball); detections left over
+ * are added as 'unknown' (the model has one class, no identities). Existing boxes keep their
+ * indices; new ones are appended.
  */
 export function mergeDetections(
   current: readonly LabelBox[],
@@ -168,14 +171,28 @@ export function mergeDetections(
       if (d <= reach) pairs.push({ i, j, d });
     });
   });
-  pairs.sort((p, q) => p.d - q.d);
   const matchOf = new Map<number, number>(); // current index -> detection index
   const claimed = new Set<number>();
-  for (const { i, j } of pairs) {
-    if (matchOf.has(i) || claimed.has(j)) continue;
-    matchOf.set(i, j);
-    claimed.add(j);
-  }
+  const claim = (list: { i: number; j: number; d: number }[]): void => {
+    list.sort((p, q) => p.d - q.d);
+    for (const { i, j } of list) {
+      if (matchOf.has(i) || claimed.has(j)) continue;
+      matchOf.set(i, j);
+      claimed.add(j);
+    }
+  };
+  claim(pairs);
+  const leftovers: { i: number; j: number; d: number }[] = [];
+  current.forEach((box, i) => {
+    if (matchOf.has(i)) return;
+    const [cx, cy] = centre(box);
+    detected.forEach((det, j) => {
+      if (claimed.has(j)) return;
+      const [dx, dy] = centre(det);
+      leftovers.push({ i, j, d: Math.hypot(dx - cx, dy - cy) });
+    });
+  });
+  claim(leftovers);
   const merged = current.map((box, i) => {
     const det = detected[matchOf.get(i) ?? -1];
     return det === undefined
