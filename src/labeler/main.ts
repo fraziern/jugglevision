@@ -96,6 +96,11 @@ const state = {
   labels: null as ClipLabels | null,
   /** Presentation time of the frame on screen (rVFC mediaTime); null before the first frame. */
   frameT: null as number | null,
+  /**
+   * Time of the frame whose labels are on screen (set when a frame is entered, null while
+   * playing). Edits, drafts and saves use this, never frameT, which moves during playback.
+   */
+  shownT: null as number | null,
   /** Estimated frame duration, learned from one-frame steps. */
   frameDurSec: 1 / 60,
   boxes: [] as LabelBox[],
@@ -144,7 +149,6 @@ function nextFrame(timeoutMs: number): Promise<void> {
 /** Seeks so the frame shown is the one at or before tSec; resolves with its mediaTime. */
 async function showTime(tSec: number): Promise<number> {
   const target = Math.min(Math.max(tSec, 0), Math.max(0, video.duration - 0.001));
-  const presented = nextFrame(400);
   const seeked = new Promise<void>((resolve) => {
     video.addEventListener(
       'seeked',
@@ -156,23 +160,35 @@ async function showTime(tSec: number): Promise<number> {
   });
   video.currentTime = target;
   await seeked;
-  await presented;
-  return state.frameT ?? video.currentTime;
+  // Wait for the presented frame to be the one at the target: a slow seek or a callback left
+  // over from playback must not leave frameT on another frame. (A seek within the frame
+  // already shown presents nothing new, but then frameT already matches.)
+  const matches = (): boolean => {
+    const t = state.frameT;
+    return t !== null && t <= target + 1e-4 && target - t < 3 * state.frameDurSec;
+  };
+  const deadlineMs = performance.now() + 2000;
+  while (!matches() && performance.now() < deadlineMs) {
+    await nextFrame(deadlineMs - performance.now());
+  }
+  if (!matches()) throw new Error(`Seek to ${target.toFixed(3)} s did not show a frame`);
+  return state.frameT ?? target;
 }
 
 /** Shows the frame `frames` steps from the current one (negative: back). */
 async function step(frames: number): Promise<void> {
   const from = state.frameT;
   if (from === null) return;
-  const dur = state.frameDurSec;
+  const durSec = state.frameDurSec;
   // Aim a quarter frame into the target frame's display interval: robust to small jitter.
-  let t = await showTime(from + frames * dur + 0.25 * dur);
-  if (frameKey(t) === frameKey(from) && frames !== 0) {
-    t = await showTime(from + (frames + Math.sign(frames)) * dur + 0.25 * dur); // landed short
+  let tSec = await showTime(from + frames * durSec + 0.25 * durSec);
+  if (frameKey(tSec) === frameKey(from) && frames !== 0) {
+    // landed short
+    tSec = await showTime(from + (frames + Math.sign(frames)) * durSec + 0.25 * durSec);
   }
-  const delta = Math.abs(t - from);
-  if (Math.abs(frames) === 1 && delta > 0.008 && delta < 0.04) {
-    state.frameDurSec = 0.8 * state.frameDurSec + 0.2 * delta;
+  const deltaSec = Math.abs(tSec - from);
+  if (Math.abs(frames) === 1 && deltaSec > 0.008 && deltaSec < 0.04) {
+    state.frameDurSec = 0.8 * state.frameDurSec + 0.2 * deltaSec;
   }
 }
 
@@ -199,15 +215,26 @@ function videoSize(): { w: number; h: number } {
 }
 
 function leaveFrame(): void {
-  if (state.frameT === null) return;
-  if (state.status === 'draft') state.drafts.set(frameKey(state.frameT), state.boxes);
+  if (state.shownT !== null && state.status === 'draft') {
+    state.drafts.set(frameKey(state.shownT), state.boxes);
+  }
+  state.shownT = null;
+  state.boxes = [];
+  state.status = 'none';
+  state.selected = null;
   state.drag = null;
+}
+
+/** Boxes can be edited only on a paused, entered frame with nothing else running. */
+function canEdit(): boolean {
+  return video.paused && !state.busy && state.shownT !== null;
 }
 
 function enterFrame(): void {
   const labels = state.labels;
   const t = state.frameT;
   state.selected = null;
+  state.shownT = t;
   if (labels === null || t === null) return;
   const accepted = findFrame(labels, t);
   const draft = state.drafts.get(frameKey(t));
@@ -229,8 +256,8 @@ function enterFrame(): void {
 
 /** After any box edit: accepted frames save at once; others become drafts until accepted. */
 function edited(): void {
-  if (state.status === 'accepted' && state.labels !== null && state.frameT !== null) {
-    state.labels = upsertFrame(state.labels, { tSec: state.frameT, boxes: state.boxes });
+  if (state.status === 'accepted' && state.labels !== null && state.shownT !== null) {
+    state.labels = upsertFrame(state.labels, { tSec: state.shownT, boxes: state.boxes });
     queueSave();
   } else {
     state.status = 'draft';
@@ -251,8 +278,13 @@ async function captureJpeg(): Promise<Blob> {
 async function accept(): Promise<void> {
   const labels = state.labels;
   const clip = state.clip;
-  const t = state.frameT;
-  if (state.busy || labels === null || clip === null || t === null || !video.paused) return;
+  const t = state.shownT;
+  if (!canEdit() || labels === null || clip === null || t === null) return;
+  // The JPEG must be the labelled frame: the one presented now.
+  if (state.frameT === null || frameKey(state.frameT) !== frameKey(t)) {
+    showError(new Error('The frame on screen changed; step to it again before accepting'));
+    return;
+  }
   state.busy = true;
   try {
     setSaveStatus('saving frame…');
@@ -273,18 +305,22 @@ async function accept(): Promise<void> {
 async function unaccept(): Promise<void> {
   const labels = state.labels;
   const clip = state.clip;
-  const t = state.frameT;
-  if (state.busy || labels === null || clip === null || t === null) return;
+  const t = state.shownT;
+  if (!canEdit() || labels === null || clip === null || t === null) return;
   if (state.status !== 'accepted') return;
   state.labels = removeFrame(labels, t);
   state.status = 'draft';
   queueSave();
   updateFrameUi();
   invalidate();
+  // Busy until the image is gone, so a quick re-accept can't be deleted by this request.
+  state.busy = true;
   try {
     await deleteFrameImage(clip, frameKey(t));
   } catch (err) {
     showError(err);
+  } finally {
+    state.busy = false;
   }
 }
 
@@ -424,7 +460,7 @@ function updateProgress(): void {
   el.progress.textContent =
     `${String(labels.frames.length)} frames, ${String(boxes)} boxes\n` +
     ballIds.map((id) => `${id} ${String(counts[id])}`).join(' · ');
-  const currentKey = state.frameT === null ? '' : frameKey(state.frameT);
+  const currentKey = state.shownT === null ? '' : frameKey(state.shownT);
   el.frameList.replaceChildren(
     ...labels.frames.map((f) => {
       const li = document.createElement('li');
@@ -569,7 +605,7 @@ el.canvas.addEventListener('pointerdown', (e) => {
     el.canvas.setPointerCapture(e.pointerId);
     return;
   }
-  if (e.button !== 0 || !video.paused || state.busy) return;
+  if (e.button !== 0 || !canEdit()) return;
   const v = toVideo(state.view, p.x, p.y);
   const hit = hitTest(state.boxes, v.x, v.y, tolVideoPx(), state.selected);
   if (hit !== null) {
@@ -701,7 +737,7 @@ window.addEventListener('keydown', (e) => {
   } else if (key === 'enter') {
     void accept();
   } else if (key === 'delete' || key === 'backspace') {
-    if (state.selected !== null && state.drag === null) {
+    if (canEdit() && state.selected !== null && state.drag === null) {
       const i = state.selected;
       state.boxes = state.boxes.filter((_, j) => j !== i);
       state.selected = null;
@@ -709,7 +745,7 @@ window.addEventListener('keydown', (e) => {
     }
   } else if (key >= '1' && key <= '4') {
     const ball = ballIds[Number(key) - 1];
-    if (ball !== undefined) setBall(ball);
+    if (ball !== undefined && canEdit()) setBall(ball);
   } else if (key === 'escape') {
     state.selected = null;
     state.pendingBall = null;
@@ -731,6 +767,7 @@ window.addEventListener('keydown', (e) => {
     if (video.paused) {
       if (!state.busy) {
         leaveFrame();
+        updateFrameUi();
         void video.play();
       }
     } else {

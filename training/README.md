@@ -50,4 +50,4 @@ This writes `fixtures-private/datasets/ball/` (`images/`, `labels/`, `data.yaml`
 
 ## Licences
 
-Ultralytics code and the YOLO11/YOLO26 weights are AGPL-3.0 (per Ultralytics' licence for its released weights), which matches this project. The weights are trained on COCO: its annotations are CC BY 4.0, and its images are Flickr photos under their own terms. We don't redistribute any COCO images. torch is BSD-3, onnx is Apache-2.0 and onnxruntime is MIT.
+Ultralytics code and the YOLO11/YOLO26 weights are AGPL-3.0 (per Ultralytics' licence for its released weights), which matches this project. The weights are trained on COCO: its annotations are CC BY 4.0, and its images are Flickr photos under their own terms. We don't redistribute any COCO images. torch is BSD-3, onnx and opencv-python are Apache-2.0, and onnxruntime is MIT.

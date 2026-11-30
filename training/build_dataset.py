@@ -40,10 +40,13 @@ def frame_key(t_sec: float) -> str:
     return str(math.floor(t_sec * 1e6 + 0.5)).zfill(10)
 
 
-def yolo_line(box: dict, width: int, height: int) -> str:
+def yolo_line(box: dict, width: int, height: int) -> str | None:
+    """One YOLO label line, or None for a box with no area inside the frame."""
     x1, y1, x2, y2 = (float(box[k]) for k in ("x1", "y1", "x2", "y2"))
     x1, x2 = max(0.0, min(x1, x2)), min(float(width), max(x1, x2))
     y1, y2 = max(0.0, min(y1, y2)), min(float(height), max(y1, y2))
+    if x2 - x1 < 1 or y2 - y1 < 1:
+        return None
     cx, cy = (x1 + x2) / 2 / width, (y1 + y2) / 2 / height
     w, h = (x2 - x1) / width, (y2 - y1) / height
     return f"0 {cx:.6f} {cy:.6f} {w:.6f} {h:.6f}"
@@ -99,7 +102,9 @@ def main() -> int:
                 continue
             name = f"{stem}_{key}"
             shutil.copyfile(src, out / "images" / split / f"{name}.jpg")
-            lines = [yolo_line(b, width, height) for b in frame["boxes"]]
+            lines = [line for b in frame["boxes"] if (line := yolo_line(b, width, height))]
+            if len(lines) != len(frame["boxes"]):
+                print(f"  {name}: dropped {len(frame['boxes']) - len(lines)} box(es) outside the frame")
             (out / "labels" / split / f"{name}.txt").write_text(
                 "".join(f"{line}\n" for line in lines), encoding="utf-8"
             )
