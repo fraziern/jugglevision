@@ -38,6 +38,16 @@ Anchor counts: S²/8² + S²/16² + S²/32² (2100 at 320, 3549 at 416). Box coo
 
 Smoke-test results on Ultralytics' `bus.jpg` (score ≥ 0.25): every model finds the people in the image. YOLO11 gives 42–45 raw candidates before NMS (32–35 of them `person`); YOLO26 gives 5–6 final detections (4–5 `person`). Boxes are checked to lie inside the input.
 
+## Dataset (SPEC step 4.1)
+
+Ball labels come from the dev-only labeller: run `npm run dev` and open `/labeler.html`. Accepted frames are saved in `fixtures-private/labels/` (one JSON per clip plus the frame JPEGs). Build the YOLO dataset from them:
+
+```bash
+<python> training/build_dataset.py --val A2 --preview 12
+```
+
+This writes `fixtures-private/datasets/ball/` (`images/`, `labels/`, `data.yaml`, one class `ball`). Clips whose name contains a `--val` substring form the validation split, so neighbouring frames never land on both sides. `--preview N` saves N images with the boxes drawn, to check they sit on the balls. All of it stays in `fixtures-private/` (gitignored, SPEC D12).
+
 ## Licences
 
 Ultralytics code and the YOLO11/YOLO26 weights are AGPL-3.0 (per Ultralytics' licence for its released weights), which matches this project. The weights are trained on COCO: its annotations are CC BY 4.0, and its images are Flickr photos under their own terms. We don't redistribute any COCO images. torch is BSD-3, onnx is Apache-2.0 and onnxruntime is MIT.

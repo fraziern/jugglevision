@@ -1,0 +1,136 @@
+"""Builds a YOLO dataset from the ball labeller's output (SPEC 4.1/4.2).
+
+Reads fixtures-private/labels/<clip>.json plus the accepted frame images saved next to them
+(labels/<clip>/<frameKey>.jpg) and writes, under fixtures-private/datasets/ball/:
+
+    images/{train,val}/<clip>_<frameKey>.jpg
+    labels/{train,val}/<clip>_<frameKey>.txt   one "0 cx cy w h" line per ball (normalised)
+    data.yaml                                  single class: ball
+    preview/                                   with --preview: images with the boxes drawn
+
+The split is by clip, never by frame (neighbouring frames are near-duplicates): clips whose
+name contains a --val substring go to val. Everything stays in fixtures-private/ (SPEC D12).
+
+    python training/build_dataset.py --val A2 --preview 12
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import shutil
+import sys
+from pathlib import Path
+
+import cv2
+
+REPO = Path(__file__).resolve().parent.parent
+FIXTURES = REPO / "fixtures-private"
+BALL_COLORS_BGR = {
+    "red": (77, 77, 255),
+    "green": (106, 255, 77),
+    "blue": (255, 163, 77),
+    "unknown": (255, 255, 255),
+}
+
+
+def frame_key(t_sec: float) -> str:
+    """Same as frameKey() in src/labeler/labels.ts (JS Math.round: half rounds up)."""
+    return str(math.floor(t_sec * 1e6 + 0.5)).zfill(10)
+
+
+def yolo_line(box: dict, width: int, height: int) -> str:
+    x1, y1, x2, y2 = (float(box[k]) for k in ("x1", "y1", "x2", "y2"))
+    x1, x2 = max(0.0, min(x1, x2)), min(float(width), max(x1, x2))
+    y1, y2 = max(0.0, min(y1, y2)), min(float(height), max(y1, y2))
+    cx, cy = (x1 + x2) / 2 / width, (y1 + y2) / 2 / height
+    w, h = (x2 - x1) / width, (y2 - y1) / height
+    return f"0 {cx:.6f} {cy:.6f} {w:.6f} {h:.6f}"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--labels-dir", type=Path, default=FIXTURES / "labels")
+    parser.add_argument("--out", type=Path, default=FIXTURES / "datasets" / "ball")
+    parser.add_argument("--val", action="append", default=[], help="clip-name substring for the val split (repeatable)")
+    parser.add_argument("--preview", type=int, default=0, help="draw boxes on this many frames into preview/")
+    args = parser.parse_args()
+
+    out: Path = args.out.resolve()
+    if FIXTURES.resolve() not in out.parents:
+        print(f"--out must be inside {FIXTURES} (private data, SPEC D12)", file=sys.stderr)
+        return 2
+    label_files = sorted(args.labels_dir.glob("*.json"))
+    if not label_files:
+        print(f"No labels in {args.labels_dir}. Label frames with labeler.html first.", file=sys.stderr)
+        return 1
+
+    # Rebuild from scratch so removed labels don't linger.
+    for sub in ("images", "labels", "preview"):
+        shutil.rmtree(out / sub, ignore_errors=True)
+    for split in ("train", "val"):
+        (out / "images" / split).mkdir(parents=True)
+        (out / "labels" / split).mkdir(parents=True)
+
+    stats = {s: {"clips": 0, "frames": 0, "boxes": 0, "empty": 0} for s in ("train", "val")}
+    written: list[tuple[Path, list[dict]]] = []
+    problems = 0
+    for label_file in label_files:
+        data = json.loads(label_file.read_text(encoding="utf-8"))
+        stem = label_file.stem
+        split = "val" if any(v in data["clip"] for v in args.val) else "train"
+        width, height = int(data["videoWidthPx"]), int(data["videoHeightPx"])
+        frames = data["frames"]
+        if not frames:
+            continue
+        stats[split]["clips"] += 1
+        for frame in frames:
+            key = frame_key(frame["tSec"])
+            src = args.labels_dir / stem / f"{key}.jpg"
+            if not src.exists():
+                print(f"  missing image {src.name} for {stem} at {frame['tSec']:.6f}s: skipped")
+                problems += 1
+                continue
+            image = cv2.imread(str(src))
+            if image is None or image.shape[:2] != (height, width):
+                print(f"  {src} isn't a {width}x{height} image: skipped")
+                problems += 1
+                continue
+            name = f"{stem}_{key}"
+            shutil.copyfile(src, out / "images" / split / f"{name}.jpg")
+            lines = [yolo_line(b, width, height) for b in frame["boxes"]]
+            (out / "labels" / split / f"{name}.txt").write_text(
+                "".join(f"{line}\n" for line in lines), encoding="utf-8"
+            )
+            stats[split]["frames"] += 1
+            stats[split]["boxes"] += len(lines)
+            stats[split]["empty"] += 0 if lines else 1
+            written.append((out / "images" / split / f"{name}.jpg", frame["boxes"]))
+
+    (out / "data.yaml").write_text(
+        f"path: {out.as_posix()}\ntrain: images/train\nval: images/val\nnames:\n  0: ball\n",
+        encoding="utf-8",
+    )
+
+    if args.preview > 0 and written:
+        (out / "preview").mkdir()
+        step = max(1, len(written) // args.preview)
+        for image_path, boxes in written[::step][: args.preview]:
+            image = cv2.imread(str(image_path))
+            for b in boxes:
+                p1 = (round(b["x1"]), round(b["y1"]))
+                p2 = (round(b["x2"]), round(b["y2"]))
+                cv2.rectangle(image, p1, p2, BALL_COLORS_BGR.get(b["ball"], (255, 255, 255)), 2)
+            cv2.imwrite(str(out / "preview" / image_path.name), image)
+
+    for split, s in stats.items():
+        print(f"{split}: {s['clips']} clips, {s['frames']} frames, {s['boxes']} boxes, {s['empty']} empty frames")
+    if stats["val"]["frames"] == 0:
+        print("warning: no val frames; pass --val <clip substring> to hold out a clip")
+    print(f"wrote {out / 'data.yaml'}" + (f" ({problems} frames skipped)" if problems else ""))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

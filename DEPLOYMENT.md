@@ -65,4 +65,5 @@ The project is AGPL-3.0, and the detector weights (Ultralytics YOLO) are AGPL-3.
 
 - `fixtures-private/` or any recorded clips (it's gitignored, and the build never includes it, so keep it that way).
 - `training/weights/` (`.pt` files). They aren't needed at runtime.
+- `labeler.html` and its dev-server API (`tools/labelerPlugin.ts`). They're development tools that read and write `fixtures-private/`; `vite build` only bundles `index.html`, so neither is in `dist/`.
 - `CLAUDE.local.md`, `.env*` or other local files.

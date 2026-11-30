@@ -1,0 +1,102 @@
+.labeler-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.labeler-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  background: #000;
+}
+
+#label-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.labeler-stage .stage-message {
+  position: absolute;
+  left: 16px;
+  top: 8px;
+  margin: 0;
+}
+
+.labeler-side {
+  width: 280px;
+  overflow-y: auto;
+  padding: 8px 12px;
+  border-left: 1px solid #333;
+  background: #1b1b1b;
+  font-size: 13px;
+}
+
+.labeler-side h2 {
+  font-size: 13px;
+  margin: 12px 0 4px;
+}
+
+.keys {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  margin: 6px 0;
+}
+
+.keys dt {
+  font-family: ui-monospace, monospace;
+  color: #9cf;
+}
+
+.keys dd {
+  margin: 0;
+}
+
+.hint {
+  color: #aaa;
+}
+
+.frame-status {
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #333;
+}
+
+.frame-status.accepted {
+  background: #1d5b2a;
+}
+
+.frame-status.draft {
+  background: #6b4a10;
+}
+
+.frame-list {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+}
+
+.frame-list li {
+  padding: 1px 4px;
+  cursor: pointer;
+}
+
+.frame-list li:hover {
+  background: #333;
+}
+
+.frame-list li.current {
+  background: #1d5b2a;
+}
+
+.offscreen-video {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}

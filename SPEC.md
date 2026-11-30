@@ -160,11 +160,14 @@ Each step is small, self-contained, and ends with a **Done when** check that can
 
 ### M4 — Custom model
 
-- **4.1 Frame exporter.** Dev mode saves sampled frames + current track boxes as YOLO-format pre-labels into `fixtures-private/dataset/` (download as zip).
-  *Done when:* the exported dataset opens in the chosen labelling tool with boxes in the right place.
-- **4.2 Labelling workflow.** Document correcting pre-labels in an AGPL-compatible tool (e.g. CVAT or Label Studio), plus a train/val split by clip (not by frame).
-  *Done when:* ≥ 1,000 corrected frames covering lit/unlit LEDs, lights on/dim, and motion blur.
-- **4.3 Fine-tune.** `training/train.py` trains a single "ball" class from the 1.4 winner; evaluates mAP and recall against the pretrained model on a held-out clip.
+*Brought forward (2026-11-30):* after 1.3, because the pretrained models don't detect the LED balls (see the 1.3 finding). Labels are drawn by hand in our own labeller (chosen over CVAT/Label Studio, which aren't built around stepping through video with named balls). Order: 1.3 → 4.1–4.4 → 1.4 → 1.5 → M2. The original 4.1 (pre-labels from tracks) needed M2, so it is replaced.
+
+- **4.1 Ball labeller (dev page).** `labeler.html`, served only by `npm run dev`: open a clip from `fixtures-private/`, step by a stride or one frame, draw/adjust a box per ball with an identity (red/green/blue/unknown), accept the frame. New frames start with suggestions carried over from the last accepted frames (constant velocity per ball), shown dashed and never saved until accepted. Zoom/pan for exact edges. Accepted frames are saved by a dev-server API (`tools/labelerPlugin.ts`, same-origin + loopback only) as `fixtures-private/labels/<clip>.json` + `labels/<clip>/<frameKey>.jpg` (the exact frame shown). `training/build_dataset.py` turns them into a YOLO dataset in `fixtures-private/datasets/ball/` (one class `ball`, split by clip, `--preview` draws the boxes).
+  *Done when:* frames from a clip can be labelled, saved and reloaded in the labeller, and the `build_dataset.py --preview` images show the boxes on the balls.
+  Ball identities are kept in the JSON for later use as tracker (M2) and peak (3.7) ground truth.
+- **4.2 Labelling + dataset.** Label frames across all clips with a stride (neighbouring frames are near-duplicates); hold out one whole clip for validation.
+  *Done when:* ≥ 300 accepted frames for a first fine-tune, covering lights on and dim (B1), LEDs off (E1), balls in flight with motion blur, in hands, and some empty frames; grow toward 1,000 if 4.3's recall falls short.
+- **4.3 Fine-tune.** `training/train.py` trains a single "ball" class from YOLO26n (the default until 1.4 benchmarks the alternatives); evaluates mAP and recall against the pretrained model on a held-out clip.
   *Done when:* fine-tuned recall beats pretrained on the held-out clip; results go in `training/README.md`.
 - **4.4 Ship the model.** Export to ONNX and swap it in via the `Detector` interface (selectable); re-run 1.4 benchmark and 2.8/3.8 evals; publish the weights (repo or release).
   *Done when:* eval metrics are equal or better than pretrained at ≥ 50 fps; the weights are public.

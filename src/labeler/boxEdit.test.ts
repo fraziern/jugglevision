@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest';
+import { carryOver, dragBox, hitTest, isUsableBox, nextBallId, normalizeBox } from './boxEdit';
+import type { LabelBox } from './labels';
+
+const W = 1920;
+const H = 1080;
+const b = (ball: LabelBox['ball'], x1: number, y1: number, x2: number, y2: number): LabelBox => ({
+  ball,
+  x1,
+  y1,
+  x2,
+  y2,
+});
+
+describe('boxEdit', () => {
+  it('normalizeBox orders corners and clamps to the frame', () => {
+    expect(normalizeBox(b('red', 50, 60, -10, 20), W, H)).toEqual(b('red', 0, 20, 50, 60));
+    expect(normalizeBox(b('red', 1900, 1000, 2000, 1200), W, H)).toEqual(
+      b('red', 1900, 1000, W, H),
+    );
+  });
+
+  it('isUsableBox rejects a click without a drag', () => {
+    expect(isUsableBox(b('red', 5, 5, 6, 6))).toBe(false);
+    expect(isUsableBox(b('red', 5, 5, 15, 15))).toBe(true);
+  });
+
+  it('hitTest finds corners, edges and the interior', () => {
+    const boxes = [b('red', 100, 100, 200, 200)];
+    expect(hitTest(boxes, 101, 99, 4, null)).toEqual({ index: 0, handle: 'nw' });
+    expect(hitTest(boxes, 200, 150, 4, null)).toEqual({ index: 0, handle: 'e' });
+    expect(hitTest(boxes, 150, 203, 4, null)).toEqual({ index: 0, handle: 's' });
+    expect(hitTest(boxes, 150, 150, 4, null)).toEqual({ index: 0, handle: 'move' });
+    expect(hitTest(boxes, 300, 300, 4, null)).toBeNull();
+  });
+
+  it('hitTest prefers the selected box, then the smallest one', () => {
+    const boxes = [b('red', 0, 0, 500, 500), b('green', 100, 100, 120, 120)];
+    expect(hitTest(boxes, 110, 110, 2, null)?.index).toBe(1);
+    expect(hitTest(boxes, 110, 110, 2, 0)?.index).toBe(0);
+  });
+
+  it('hitTest on a tiny box picks the nearer edge', () => {
+    const boxes = [b('red', 100, 100, 104, 104)];
+    expect(hitTest(boxes, 100.5, 103.5, 4, null)?.handle).toBe('sw');
+  });
+
+  it('dragBox moves without resizing and stops at the frame edge', () => {
+    const start = b('red', 10, 10, 30, 30);
+    expect(dragBox(start, 'move', 5, 7, W, H)).toEqual(b('red', 15, 17, 35, 37));
+    expect(dragBox(start, 'move', -50, 0, W, H)).toEqual(b('red', 0, 10, 20, 30));
+  });
+
+  it('dragBox resizes one edge or corner; crossing flips the box', () => {
+    const start = b('red', 10, 10, 30, 30);
+    expect(dragBox(start, 'e', 5, 99, W, H)).toEqual(b('red', 10, 10, 35, 30));
+    expect(dragBox(start, 'nw', -2, -3, W, H)).toEqual(b('red', 8, 7, 30, 30));
+    expect(dragBox(start, 'w', 30, 0, W, H)).toEqual(b('red', 30, 10, 40, 30));
+  });
+
+  it('nextBallId takes the first unused colour', () => {
+    expect(nextBallId([])).toBe('red');
+    expect(nextBallId([b('red', 0, 0, 5, 5), b('blue', 0, 0, 5, 5)])).toBe('green');
+    expect(nextBallId([b('red', 0, 0, 5, 5), b('green', 0, 0, 5, 5), b('blue', 0, 0, 5, 5)])).toBe(
+      'unknown',
+    );
+  });
+
+  describe('carryOver', () => {
+    it('copies boxes from one earlier frame', () => {
+      const prev = [{ tSec: 1, boxes: [b('red', 10, 10, 20, 20)] }];
+      expect(carryOver(prev, 1.1, W, H)).toEqual([b('red', 10, 10, 20, 20)]);
+    });
+
+    it('keeps each ball moving at its velocity, matched by identity', () => {
+      const prev = [
+        { tSec: 0.25, boxes: [b('red', 110, 100, 120, 110), b('green', 50, 50, 60, 60)] },
+        { tSec: 0.125, boxes: [b('green', 50, 70, 60, 80), b('red', 100, 100, 110, 110)] },
+      ];
+      expect(carryOver(prev, 0.375, W, H)).toEqual([
+        b('red', 120, 100, 130, 110),
+        b('green', 50, 30, 60, 40),
+      ]);
+    });
+
+    it('a ball new in the last frame, or unknown, is copied', () => {
+      const prev = [
+        { tSec: 0.2, boxes: [b('blue', 10, 10, 20, 20), b('unknown', 40, 40, 50, 50)] },
+        { tSec: 0.1, boxes: [b('unknown', 0, 0, 10, 10)] },
+      ];
+      expect(carryOver(prev, 0.3, W, H)).toEqual(prev[0]?.boxes);
+    });
+
+    it('suggests nothing after a long gap or for an earlier time', () => {
+      const prev = [{ tSec: 1, boxes: [b('red', 10, 10, 20, 20)] }];
+      expect(carryOver(prev, 2, W, H)).toEqual([]);
+      expect(carryOver(prev, 0.9, W, H)).toEqual([]);
+      expect(carryOver([], 1, W, H)).toEqual([]);
+    });
+
+    it('drops boxes pushed fully against the frame edge', () => {
+      const prev = [
+        { tSec: 2, boxes: [b('red', 0, 0, 10, 10)] },
+        { tSec: 1.9, boxes: [b('red', 50, 50, 60, 60)] },
+      ];
+      // Clamped at the edge it keeps its size: still usable.
+      expect(carryOver(prev, 2.1, W, H)).toEqual([b('red', 0, 0, 10, 10)]);
+    });
+  });
+});
