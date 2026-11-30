@@ -359,7 +359,9 @@ async function suggestFromModel(force: boolean): Promise<void> {
   try {
     detected = await detectBoxes(t);
   } catch (err) {
-    el.modelStatus.textContent = `Model failed: ${err instanceof Error ? err.message : String(err)}`;
+    if (seq === suggestSeq) {
+      el.modelStatus.textContent = `Model failed: ${err instanceof Error ? err.message : String(err)}`;
+    }
     console.error('Model suggestion failed', err);
     return;
   }

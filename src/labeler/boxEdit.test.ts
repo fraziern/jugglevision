@@ -156,9 +156,17 @@ describe('mergeDetections', () => {
   });
 
   it('with more boxes than leftover detections, the nearest box wins', () => {
-    const current = [b('red', 100, 100, 120, 120), b('green', 400, 100, 420, 120)];
-    const merged = mergeDetections(current, [det(560, 100, 580, 120)], J);
-    expect(merged).toEqual([b('red', 100, 100, 120, 120), b('green', 560, 100, 580, 120)]);
+    // Both are beyond reach (60 px) but within J: red 210 px away, green 110 px.
+    const current = [b('red', 300, 100, 320, 120), b('green', 400, 100, 420, 120)];
+    const merged = mergeDetections(current, [det(510, 100, 530, 120)], J);
+    expect(merged).toEqual([b('red', 300, 100, 320, 120), b('green', 510, 100, 530, 120)]);
+  });
+
+  it('the jump cap includes its limit', () => {
+    const red = b('red', 0, 0, 20, 20); // centre 10,10
+    expect(mergeDetections([red], [det(330, 0, 350, 20)], J)[0]?.ball).toBe('red'); // 330 px
+    expect(mergeDetections([red], [det(331, 0, 351, 20)], J)[0]?.ball).toBe('red'); // kept...
+    expect(mergeDetections([red], [det(331, 0, 351, 20)], J)[0]?.x1).toBe(0); // ...unmoved
   });
 
   it('reach is twice the larger side: within reach beats nearer but out of reach', () => {
