@@ -3,8 +3,8 @@
 Writes public/models/<model>-<imgsz>.onnx (e.g. yolo11n-320.onnx). The .pt weights are
 downloaded by Ultralytics on first use into training/weights/ (gitignored).
 
-    <py312>/python.exe training/export.py                 # all models x sizes
-    <py312>/python.exe training/export.py --models yolo26n --sizes 416
+    python training/export.py                 # all models x sizes
+    python training/export.py --models yolo26n --sizes 416
 """
 
 from __future__ import annotations

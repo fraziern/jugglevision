@@ -4,19 +4,19 @@ Python tooling for the detector: ONNX export now, fine-tuning later (M4). Nothin
 
 ## Setup
 
-Use the conda env `py312` (see CLAUDE.md), calling its interpreter directly:
+Python 3.10 or newer (developed on 3.12). Any env works (venv, conda); `python` below means that env's interpreter.
 
 ```bash
-<py312>/python.exe -m pip install -r training/requirements.txt
+python -m pip install -r training/requirements.txt
 ```
 
-On Windows, onnxruntime ≥ 1.2x crashes on `import` (segfault, no message) if the env ships an old MSVC runtime (`msvcp140.dll` < 14.40). Fix: `conda install -n py312 "vc14_runtime>=14.40"`.
+On Windows, onnxruntime ≥ 1.2x crashes on `import` (segfault, no message) if the env ships an old MSVC runtime (`msvcp140.dll` < 14.40). Fix in a conda env: `conda install -n <env> "vc14_runtime>=14.40"`; elsewhere, install the current Microsoft Visual C++ Redistributable.
 
 ## Export (SPEC step 1.1)
 
 ```bash
-<py312>/python.exe training/export.py        # yolo11n + yolo26n at 320 and 416
-<py312>/python.exe training/smoke_test.py    # onnxruntime run on a sample image
+python training/export.py        # yolo11n + yolo26n at 320 and 416
+python training/smoke_test.py    # onnxruntime run on a sample image
 ```
 
 `export.py` downloads the official COCO-pretrained `.pt` weights into `training/weights/` (gitignored) and writes `public/models/<model>-<imgsz>.onnx`. Settings: opset 17, static batch 1, fp32, no onnxslim (it segfaulted on Windows; ORT optimises the graph at load anyway).

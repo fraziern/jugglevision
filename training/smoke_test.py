@@ -5,7 +5,7 @@ bundled bus.jpg (a public sample image; nothing private is used). Exits non-zero
 of the four expected models is missing, fails to load/run, returns boxes outside the
 input image, or finds no person (COCO class 0).
 
-    <py312>/python.exe training/smoke_test.py
+    python training/smoke_test.py
 """
 
 from __future__ import annotations
