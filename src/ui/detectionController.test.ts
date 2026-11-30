@@ -164,6 +164,18 @@ describe('DetectionController', () => {
     expect(controller.detections).toHaveLength(2);
   });
 
+  it('a source switch forgets a remembered paused frame of the old source', async () => {
+    const { controller, detector, video } = await readyController();
+    Object.defineProperty(video, 'paused', { value: true });
+    controller.detectFrame(video, 1);
+    await flush();
+    controller.detectFrame(video, 2); // remembered while in flight
+    controller.clearResults(); // source switch (deactivate)
+    detector.detects[0]?.done.resolve(result(1));
+    await flush();
+    expect(detector.detects).toHaveLength(1);
+  });
+
   it('a reconfigure while a frame is being captured closes that frame instead of sending it', async () => {
     const { controller, detector, video } = await readyController();
     pendingBitmap = deferred<ImageBitmap>();

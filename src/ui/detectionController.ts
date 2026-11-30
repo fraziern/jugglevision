@@ -120,6 +120,9 @@ export class DetectionController {
   clearResults(): void {
     this.resultsEpoch++;
     this.latest = null;
+    // A frame remembered before a source switch must not be detected afterwards. (A paused
+    // seek calls this first and then detectFrame, which remembers the new frame.)
+    this.waitingVideo = null;
     this.inferMs.reset();
     this.roundTripMs.reset();
   }
