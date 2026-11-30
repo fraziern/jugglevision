@@ -36,8 +36,8 @@ All models take `images`: `float32 [1, 3, S, S]`, RGB, values 0–1, letterboxed
 
 Anchor counts: S²/8² + S²/16² + S²/32² (2100 at 320, 3549 at 416). Box coordinates are in letterboxed input pixels; undo the letterbox (subtract padding, divide by scale) to get video pixels. COCO class 32 is `sports ball`; class 0 is `person`.
 
-Smoke-test results on Ultralytics' `bus.jpg` (score ≥ 0.25): every model finds the people in the image (YOLO11: 32–35 raw candidates before NMS; YOLO26: 4–5 final detections).
+Smoke-test results on Ultralytics' `bus.jpg` (score ≥ 0.25): every model finds the people in the image. YOLO11 gives 42–45 raw candidates before NMS (32–35 of them `person`); YOLO26 gives 5–6 final detections (4–5 `person`). Boxes are checked to lie inside the input.
 
 ## Licences
 
-Ultralytics code and the YOLO11/YOLO26 weights are AGPL-3.0, which matches this project. The weights are trained on COCO (annotations CC BY 4.0). torch is BSD-3, onnx is Apache-2.0 and onnxruntime is MIT.
+Ultralytics code and the YOLO11/YOLO26 weights are AGPL-3.0 (per Ultralytics' licence for its released weights), which matches this project. The weights are trained on COCO: its annotations are CC BY 4.0, and its images are Flickr photos under their own terms. We don't redistribute any COCO images. torch is BSD-3, onnx is Apache-2.0 and onnxruntime is MIT.

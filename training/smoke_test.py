@@ -1,8 +1,9 @@
 """Smoke-test the exported ONNX models with onnxruntime on one image (SPEC step 1.1).
 
 Prints each model's input/output names and shapes and its detections on Ultralytics'
-bundled bus.jpg (a public sample image; nothing private is used). Exits non-zero if a
-model fails to load/run or finds no person (COCO class 0) in that image.
+bundled bus.jpg (a public sample image; nothing private is used). Exits non-zero if any
+of the four expected models is missing, fails to load/run, returns boxes outside the
+input image, or finds no person (COCO class 0).
 
     <py312>/python.exe training/smoke_test.py
 """
@@ -20,7 +21,7 @@ from ultralytics.utils import ASSETS
 MODELS_DIR = Path(__file__).resolve().parent.parent / "public" / "models"
 CONF_THRESHOLD = 0.25
 PERSON = 0
-SPORTS_BALL = 32
+EXPECTED = [f"{m}-{s}.onnx" for m in ("yolo11n", "yolo26n") for s in (320, 416)]
 
 
 def letterbox(image_bgr: np.ndarray, size: int) -> np.ndarray:
@@ -36,21 +37,33 @@ def letterbox(image_bgr: np.ndarray, size: int) -> np.ndarray:
     return (rgb.astype(np.float32) / 255.0).transpose(2, 0, 1)[None]  # 1x3xSxS
 
 
-def decode(output: np.ndarray) -> list[tuple[int, float]]:
-    """(class, score) per detection above threshold, for either supported output layout."""
+def decode(output: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(boxes x1,y1,x2,y2 in input px, scores, classes) above threshold, either layout."""
     if output.ndim == 3 and output.shape[1] == 84:
-        # Raw head: 1 x (4 box + 80 class scores) x anchors. Needs NMS (done in the app).
-        scores = output[0, 4:, :]  # 80 x N
-        cls = scores.argmax(axis=0)
+        # Raw head: 1 x (4 box cx,cy,w,h + 80 class scores) x anchors. Needs NMS (in the app).
+        raw = output[0]
+        scores = raw[4:, :]  # 80 x N
         conf = scores.max(axis=0)
         keep = conf >= CONF_THRESHOLD
-        return [(int(c), float(s)) for c, s in zip(cls[keep], conf[keep])]
+        cx, cy, w, h = raw[:4, keep]
+        boxes = np.stack([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], axis=1)
+        return boxes, conf[keep], scores.argmax(axis=0)[keep]
     if output.ndim == 3 and output.shape[2] == 6:
         # End-to-end (NMS-free) head: 1 x K x (x1, y1, x2, y2, score, class).
         rows = output[0]
         rows = rows[rows[:, 4] >= CONF_THRESHOLD]
-        return [(int(r[5]), float(r[4])) for r in rows]
+        return rows[:, :4], rows[:, 4], rows[:, 5].astype(int)
     raise ValueError(f"unknown output layout {output.shape}")
+
+
+def boxes_ok(boxes: np.ndarray, size: int) -> bool:
+    """Positive size and inside the input (small tolerance: boxes may overhang a little)."""
+    if len(boxes) == 0:
+        return True
+    x1, y1, x2, y2 = boxes.T
+    margin = 0.05 * size
+    inside = (boxes >= -margin).all() and (boxes <= size + margin).all()
+    return bool(inside and (x2 > x1).all() and (y2 > y1).all())
 
 
 def main() -> int:
@@ -58,13 +71,13 @@ def main() -> int:
     if image is None:
         print("could not read the sample image", file=sys.stderr)
         return 1
-    models = sorted(MODELS_DIR.glob("*.onnx"))
-    if not models:
-        print(f"no .onnx files in {MODELS_DIR}; run training/export.py first", file=sys.stderr)
+    missing = [name for name in EXPECTED if not (MODELS_DIR / name).exists()]
+    if missing:
+        print(f"missing {missing} in {MODELS_DIR}; run training/export.py", file=sys.stderr)
         return 1
 
     failed = False
-    for path in models:
+    for path in (MODELS_DIR / name for name in EXPECTED):
         session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
         inp = session.get_inputs()[0]
         size = int(inp.shape[2])
@@ -73,10 +86,13 @@ def main() -> int:
         print(f"  input  {inp.name} {inp.shape} {inp.type}")
         for meta, value in zip(session.get_outputs(), outputs):
             print(f"  output {meta.name} {list(value.shape)} {meta.type}")
-        detections = decode(outputs[0])
-        persons = sum(1 for c, _ in detections if c == PERSON)
-        print(f"  {len(detections)} candidates >= {CONF_THRESHOLD} (before NMS if raw), "
+        boxes, scores, classes = decode(outputs[0])
+        persons = int((classes == PERSON).sum())
+        print(f"  {len(scores)} detections >= {CONF_THRESHOLD} (before NMS if raw), "
               f"{persons} person")
+        if not boxes_ok(boxes, size):
+            print("  FAIL: boxes outside the input or with non-positive size", file=sys.stderr)
+            failed = True
         if persons == 0:
             print("  FAIL: expected at least one person", file=sys.stderr)
             failed = True
