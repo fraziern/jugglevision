@@ -81,7 +81,10 @@ detection.onResult = () => {
   if (activeSource?.video.paused === true) videoCanvas.draw();
 };
 detection.onStatusChange = () => {
-  for (const [label, value] of detection.hudLines()) hud.set(label, value);
+  // Only once a frame has filled the HUD, so the detector lines stay below the others.
+  if (hud.has('capture')) {
+    for (const [label, value] of detection.hudLines()) hud.set(label, value);
+  }
   videoCanvas.draw(); // boxes may have been cleared
   // A paused clip presents no new frame, so detect the one on screen once the model is ready.
   const video = activeSource?.video;

@@ -10,6 +10,7 @@ import ortWasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url
 import { createWithFallback } from './backendFallback';
 import type { Backend, DetectorConfig, FromWorker, ToWorker } from './detector';
 import { computeLetterbox, letterboxPadValue, rgbaToChw } from './letterbox';
+import { loadModel } from './modelLoader';
 import { defaultPostprocess, postprocess } from './postprocess';
 
 ort.env.wasm.wasmPaths = { wasm: ortWasmUrl };
@@ -30,18 +31,6 @@ let state: State | null = null;
 
 function post(msg: FromWorker): void {
   postMessage(msg);
-}
-
-async function loadModel(url: string): Promise<Uint8Array> {
-  const missing = `Model ${url} not found. Run training/export.py first.`;
-  const response = await fetch(url);
-  // The Vite dev server answers a missing file with index.html and status 200.
-  const contentType = response.headers.get('content-type') ?? '';
-  if (!response.ok || contentType.includes('text/html')) throw new Error(missing);
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  // An ONNX model is a protobuf whose first field is ir_version (field 1, varint): 0x08.
-  if (bytes[0] !== 0x08) throw new Error(`${missing} (the file is not an ONNX model)`);
-  return bytes;
 }
 
 async function init(config: DetectorConfig): Promise<FromWorker> {

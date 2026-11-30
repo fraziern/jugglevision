@@ -44,6 +44,8 @@ export class DetectionController {
   private configGen = 0;
   private resultsEpoch = 0;
   private inFlight = false;
+  /** A paused frame that asked for detection while one was in flight (e.g. a paused seek). */
+  private waitingVideo: HTMLVideoElement | null = null;
   private latest: DetectionResult | null = null;
   private readonly inferMs = new Ema(0.1);
   private readonly roundTripMs = new Ema(0.1);
@@ -84,6 +86,7 @@ export class DetectionController {
     this.clearResults();
     this.ready = null;
     this.inFlight = false; // the old worker is disposed below, rejecting its request
+    this.waitingVideo = null;
     this.model = findModel(this.el.modelSelect.value) ?? null;
     const backend = this.el.backendSelect.value;
     if (this.model === null || !isBackend(backend)) {
@@ -124,7 +127,13 @@ export class DetectionController {
   /** Starts a detection on the frame now shown in `video`, unless one is already running. */
   detectFrame(video: HTMLVideoElement, mediaTimeSec: number): void {
     const model = this.model;
-    if (this.ready === null || model === null || this.inFlight) return;
+    if (this.ready === null || model === null) return;
+    if (this.inFlight) {
+      // While playing, the next presented frame asks again. A paused frame never will, so
+      // remember it and detect it when the current detection settles.
+      this.waitingVideo = video.paused ? video : null;
+      return;
+    }
     const widthPx = video.videoWidth;
     const heightPx = video.videoHeight;
     if (widthPx === 0 || heightPx === 0) return;
@@ -154,13 +163,21 @@ export class DetectionController {
       })
       .catch((err: unknown) => {
         if (gen !== this.configGen || err instanceof DetectorResetError) return;
-        // e.g. WebGPU device lost: stop rather than failing (and logging) every frame.
+        // e.g. WebGPU device lost: stop rather than failing (and logging) every frame. The
+        // menu goes to Off, so choosing the model again is a change that retries.
         this.ready = null;
-        this.setStatus(`error: ${message(err)} (choose a model/backend to retry)`);
+        this.waitingVideo = null;
+        this.detector.dispose();
+        this.el.modelSelect.value = 'off';
+        this.setStatus(`error: ${message(err)} (choose a model to retry)`);
         console.error('Detection failed', err);
       })
       .finally(() => {
-        if (gen === this.configGen) this.inFlight = false;
+        if (gen !== this.configGen) return;
+        this.inFlight = false;
+        const waiting = this.waitingVideo;
+        this.waitingVideo = null;
+        if (waiting?.paused === true) this.detectFrame(waiting, waiting.currentTime);
       });
   }
 

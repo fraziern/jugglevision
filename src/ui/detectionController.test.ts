@@ -146,6 +146,24 @@ describe('DetectionController', () => {
     expect(controller.detections).toHaveLength(2);
   });
 
+  it('a paused seek during a detection still gets the new frame detected', async () => {
+    const { controller, detector, video } = await readyController();
+    Object.defineProperty(video, 'paused', { value: true });
+    Object.defineProperty(video, 'currentTime', { value: 7, writable: true });
+    controller.detectFrame(video, 1);
+    await flush();
+    controller.clearResults(); // paused seek
+    controller.detectFrame(video, 7); // in flight: remembered, not dropped
+    await flush();
+    expect(detector.detects).toHaveLength(1);
+    detector.detects[0]?.done.resolve(result(1));
+    await flush();
+    expect(detector.detects.map((d) => d.mediaTimeSec)).toEqual([1, 7]);
+    detector.detects[1]?.done.resolve(result(7, 2));
+    await flush();
+    expect(controller.detections).toHaveLength(2);
+  });
+
   it('a reconfigure while a frame is being captured closes that frame instead of sending it', async () => {
     const { controller, detector, video } = await readyController();
     pendingBitmap = deferred<ImageBitmap>();
@@ -164,7 +182,7 @@ describe('DetectionController', () => {
   });
 
   it('a failing detection stops detecting and reports the error', async () => {
-    const { controller, detector, video } = await readyController();
+    const { controller, detector, video, modelSelect } = await readyController();
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     controller.detectFrame(video, 1);
     await flush();
@@ -172,6 +190,8 @@ describe('DetectionController', () => {
     await flush();
     expect(controller.isReady).toBe(false);
     expect(controller.hudLines()[0]?.[1]).toMatch(/device lost/);
+    expect(detector.disposed).toBeGreaterThan(0);
+    expect(modelSelect.value).toBe('off'); // re-choosing the model is a change: it retries
     controller.detectFrame(video, 2);
     await flush();
     expect(detector.detects).toHaveLength(1);
