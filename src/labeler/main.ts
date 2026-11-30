@@ -124,25 +124,48 @@ const state = {
 let frameWaiters: (() => void)[] = [];
 /** Frame callbacks so far: tells a callback for this seek from an older one. */
 let frameCount = 0;
+/** Plausible frame durations (10-250 fps) for learning frameDurSec. */
+const minFrameDurSec = 0.004;
+const maxFrameDurSec = 0.1;
+
+function learnFrameDur(deltaSec: number): void {
+  if (deltaSec > minFrameDurSec && deltaSec < maxFrameDurSec) {
+    state.frameDurSec = 0.8 * state.frameDurSec + 0.2 * deltaSec;
+  }
+}
+
+let lastPresentedFrames = -1;
 const onVideoFrame: VideoFrameRequestCallback = (_now, meta) => {
+  const previousT = state.frameT;
   state.frameT = meta.mediaTime;
   frameCount++;
   const waiters = frameWaiters;
   frameWaiters = [];
   for (const w of waiters) w();
   if (!video.paused) {
+    // Consecutive presented frames during playback (none skipped: presentedFrames + 1).
+    if (previousT !== null && meta.presentedFrames === lastPresentedFrames + 1) {
+      learnFrameDur(meta.mediaTime - previousT);
+    }
     updateTimeUi();
     invalidate();
-  } else if (
-    !state.busy &&
-    state.shownT !== null &&
-    frameKey(meta.mediaTime) !== frameKey(state.shownT)
-  ) {
-    // A frame that arrived late (e.g. a slow seek) replaced the one whose labels are shown.
-    void navigate(() => Promise.resolve());
+  } else {
+    resyncIfStale();
   }
+  lastPresentedFrames = meta.presentedFrames;
   video.requestVideoFrameCallback(onVideoFrame);
 };
+
+/**
+ * If a frame arrived late (e.g. a slow seek) and replaced the one whose labels are shown,
+ * re-enter it. Waits for a drag in progress to finish (endDrag calls this again).
+ */
+function resyncIfStale(): void {
+  const t = state.frameT;
+  if (!video.paused || state.busy || state.drag !== null) return;
+  if (state.shownT === null || t === null || frameKey(t) === frameKey(state.shownT)) return;
+  void navigate(() => Promise.resolve());
+}
 video.requestVideoFrameCallback(onVideoFrame);
 
 /** Resolves when a new frame is presented, or after timeoutMs (a seek to the same frame). */
@@ -179,7 +202,7 @@ async function showTime(tSec: number): Promise<number> {
   const t = state.frameT;
   // The seek aims a quarter frame into the wanted frame, so its own frame is well under one
   // frame duration before the target; anything further back is an older callback.
-  const nearSec = 1.5 * state.frameDurSec;
+  const nearSec = Math.max(1.5 * state.frameDurSec, 0.05);
   const early =
     frameCount > countAtSeek && t !== null && t <= target + 1e-4 && target - t < nearSec;
   if (!early) await nextFrame(1000);
@@ -190,19 +213,20 @@ async function showTime(tSec: number): Promise<number> {
 async function step(frames: number): Promise<void> {
   const from = state.frameT;
   if (from === null) return;
+  if (frames === 0) return;
   const durSec = state.frameDurSec;
-  // Aim a quarter frame into the target frame's display interval: robust to small jitter.
-  const firstTarget = from + frames * durSec + 0.25 * durSec;
-  let tSec = await showTime(firstTarget);
-  const atEnd = frames > 0 && firstTarget >= video.duration - 0.001;
-  if (frameKey(tSec) === frameKey(from) && frames !== 0 && !atEnd && !(frames < 0 && from <= 0)) {
-    // landed short
-    tSec = await showTime(from + (frames + Math.sign(frames)) * durSec + 0.25 * durSec);
+  const dir = Math.sign(frames);
+  // Aim a quarter frame into the target frame's display interval: robust to small jitter. If
+  // the frame doesn't change (frames longer than estimated), reach further, a little at a
+  // time so a one-frame step can't skip a frame.
+  let tSec = from;
+  for (const extra of [0, 0.75, 1.5, 3, 6]) {
+    const target = from + (frames + dir * extra) * durSec + 0.25 * durSec;
+    tSec = await showTime(target);
+    if (frameKey(tSec) !== frameKey(from)) break;
+    if (dir > 0 ? target >= video.duration - 0.001 : target <= 0) break; // at the clip's end
   }
-  const deltaSec = Math.abs(tSec - from);
-  if (Math.abs(frames) === 1 && deltaSec > 0.008 && deltaSec < 0.04) {
-    state.frameDurSec = 0.8 * state.frameDurSec + 0.2 * deltaSec;
-  }
+  if (Math.abs(frames) === 1) learnFrameDur(Math.abs(tSec - from));
 }
 
 /** Runs one navigation at a time; ignores input while one is running. */
@@ -700,6 +724,7 @@ function endDrag(): void {
     edited();
   }
   invalidate();
+  resyncIfStale();
 }
 
 el.canvas.addEventListener('pointerup', endDrag);
