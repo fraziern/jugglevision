@@ -22,3 +22,6 @@ Thumbs.db
 training/weights/
 # Exported models: reproducible via training/export.py, ~10 MB each (SPEC 1.1)
 public/models/*.onnx
+
+# Machine-specific Claude notes (local paths)
+CLAUDE.local.md
