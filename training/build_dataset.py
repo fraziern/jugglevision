@@ -131,8 +131,13 @@ def main() -> int:
 
     for split, s in stats.items():
         print(f"{split}: {s['clips']} clips, {s['frames']} frames, {s['boxes']} boxes, {s['empty']} empty frames")
+    labelled_clips = [json.loads(f.read_text(encoding="utf-8"))["clip"] for f in label_files]
+    for v in args.val:
+        if not any(v in clip for clip in labelled_clips):
+            print(f"note: --val {v} matches no labelled clip yet, so nothing is held out for it")
     if stats["val"]["frames"] == 0:
-        print("warning: no val frames; pass --val <clip substring> to hold out a clip")
+        print("warning: the val split is empty. Label frames in the clip you hold out with --val"
+              " (training needs it to measure the model; building the dataset is fine without).")
     print(f"wrote {out / 'data.yaml'}" + (f" ({problems} frames skipped)" if problems else ""))
     return 0
 
