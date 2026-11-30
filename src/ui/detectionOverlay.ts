@@ -1,4 +1,4 @@
-import type { Detection } from '../detect/types';
+import { cocoClass, type Detection } from '../detect/types';
 import type { OverlayView } from './videoCanvas';
 
 /**
@@ -11,8 +11,9 @@ export function drawDetections(
   detections: readonly Detection[],
 ): void {
   ctx.lineWidth = Math.max(2, view.heightPx / 360);
-  ctx.strokeStyle = '#39ff14';
-  for (const { box } of detections) {
+  for (const { box, classId } of detections) {
+    // Balls green; any other class (only with the "all classes" debug option) amber.
+    ctx.strokeStyle = classId === cocoClass.sportsBall ? '#39ff14' : '#ffb020';
     ctx.strokeRect(box.x1, box.y1, box.x2 - box.x1, box.y2 - box.y1);
   }
 }

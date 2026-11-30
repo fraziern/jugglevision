@@ -47,6 +47,7 @@ const detection = new DetectionController(
   {
     modelSelect: byId('model-select', HTMLSelectElement),
     backendSelect: byId('backend-select', HTMLSelectElement),
+    classSelect: byId('class-select', HTMLSelectElement),
   },
   new WorkerDetector(),
   import.meta.env.BASE_URL,

@@ -100,8 +100,18 @@ function setup(): {
     o.value = value;
     backendSelect.append(o);
   }
+  const classSelect = document.createElement('select');
+  for (const value of ['balls', 'all']) {
+    const o = document.createElement('option');
+    o.value = value;
+    classSelect.append(o);
+  }
   const detector = new FakeDetector();
-  const controller = new DetectionController({ modelSelect, backendSelect }, detector, '/');
+  const controller = new DetectionController(
+    { modelSelect, backendSelect, classSelect },
+    detector,
+    '/',
+  );
   const video = document.createElement('video');
   Object.defineProperty(video, 'videoWidth', { value: 1920 });
   Object.defineProperty(video, 'videoHeight', { value: 1080 });

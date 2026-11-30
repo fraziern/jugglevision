@@ -15,6 +15,8 @@ export interface DetectionControlsElements {
   /** "Off" plus one option per model. */
   modelSelect: HTMLSelectElement;
   backendSelect: HTMLSelectElement;
+  /** "balls" (sports ball only) or "all" (every COCO class, to check the pipeline). */
+  classSelect: HTMLSelectElement;
 }
 
 function isBackend(value: string): value is Backend {
@@ -69,6 +71,7 @@ export class DetectionController {
     }
     el.modelSelect.addEventListener('change', () => void this.configure());
     el.backendSelect.addEventListener('change', () => void this.configure());
+    el.classSelect.addEventListener('change', () => void this.configure());
   }
 
   /** Detections of the latest result, in unmirrored video pixels. */
@@ -100,7 +103,7 @@ export class DetectionController {
         modelUrl: modelUrl(this.baseUrl, this.model),
         inputSizePx: this.model.inputSizePx,
         backend,
-        classIds: [cocoClass.sportsBall],
+        classIds: this.el.classSelect.value === 'all' ? null : [cocoClass.sportsBall],
       });
       if (gen !== this.configGen) return;
       this.ready = ready;
@@ -189,8 +192,12 @@ export class DetectionController {
     return [
       ['detector', this.status],
       ['detect ms', ready ? `${ms(this.inferMs)} model / ${ms(this.roundTripMs)} total` : '–'],
-      ['balls', ready && this.latest !== null ? String(this.latest.detections.length) : '–'],
+      ['balls', ready && this.latest !== null ? String(this.countBalls(this.latest)) : '–'],
     ];
+  }
+
+  private countBalls(result: DetectionResult): number {
+    return result.detections.filter((d) => d.classId === cocoClass.sportsBall).length;
   }
 
   /**

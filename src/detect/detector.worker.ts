@@ -21,7 +21,7 @@ if (!crossOriginIsolated) ort.env.wasm.numThreads = 1;
 interface State {
   session: ort.InferenceSession;
   config: DetectorConfig;
-  classIds: ReadonlySet<number>;
+  classIds: ReadonlySet<number> | undefined;
   canvas: OffscreenCanvas;
   ctx: OffscreenCanvasRenderingContext2D;
   chw: Float32Array;
@@ -51,7 +51,7 @@ async function init(config: DetectorConfig): Promise<FromWorker> {
   state = {
     session: created.value,
     config,
-    classIds: new Set(config.classIds),
+    classIds: config.classIds === null ? undefined : new Set(config.classIds),
     canvas,
     ctx,
     chw: new Float32Array(3 * size * size),
@@ -99,7 +99,9 @@ async function detect(msg: Extract<ToWorker, { type: 'detect' }>): Promise<FromW
       lb,
       msg.sourceWidthPx,
       msg.sourceHeightPx,
-      { ...defaultPostprocess, classIds: state.classIds },
+      state.classIds === undefined
+        ? defaultPostprocess
+        : { ...defaultPostprocess, classIds: state.classIds },
     );
     const t3 = performance.now();
     return {

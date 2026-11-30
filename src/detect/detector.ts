@@ -9,8 +9,8 @@ export interface DetectorConfig {
   /** Square model input size S (320 or 416 for our exports). */
   inputSizePx: number;
   backend: Backend;
-  /** COCO classes to keep, e.g. [32] for sports ball. */
-  classIds: readonly number[];
+  /** COCO classes to keep, e.g. [32] for sports ball; null keeps every class (debug). */
+  classIds: readonly number[] | null;
 }
 
 export interface DetectorReady {
