@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  clipOptionText,
   emptyLabels,
   findFrame,
   frameKey,
   parseLabels,
   previousFrames,
   removeFrame,
+  totalText,
   upsertFrame,
 } from './labels';
 
@@ -54,5 +56,26 @@ describe('labels', () => {
     expect(() =>
       parseLabels({ ...l, frames: [{ tSec: 1, boxes: [{ ...box, x1: 'a' }] }] }),
     ).toThrow(/coordinates/);
+  });
+});
+
+describe('frame counts', () => {
+  const counts = new Map<string, number | null>([
+    ['a.mp4', 12],
+    ['b.mp4', 0],
+    ['c.mp4', null],
+    ['d.mp4', 30],
+  ]);
+
+  it('clipOptionText shows a count, "?" when unreadable, nothing when none', () => {
+    expect(clipOptionText('a.mp4', counts)).toBe('a.mp4 (12)');
+    expect(clipOptionText('b.mp4', counts)).toBe('b.mp4');
+    expect(clipOptionText('c.mp4', counts)).toBe('c.mp4 (?)');
+    expect(clipOptionText('x.mp4', counts)).toBe('x.mp4');
+  });
+
+  it('totalText sums readable clips and notes unreadable ones', () => {
+    expect(totalText(counts, 300)).toBe('All clips: 42 / 300 frames (1 clip unreadable)');
+    expect(totalText(new Map(), 300)).toBe('All clips: 0 / 300 frames');
   });
 });

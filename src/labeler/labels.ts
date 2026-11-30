@@ -108,3 +108,28 @@ export function parseLabels(json: unknown): ClipLabels {
     frames,
   };
 }
+
+/** Accepted frames per clip; null when the clip has labels that couldn't be read. */
+export type FrameCounts = ReadonlyMap<string, number | null>;
+
+/** Clip menu text: the clip's frame count when it has any, "?" when it's unknown. */
+export function clipOptionText(clip: string, counts: FrameCounts): string {
+  const n = counts.get(clip);
+  if (n === null) return `${clip} (?)`;
+  return n === undefined || n === 0 ? clip : `${clip} (${String(n)})`;
+}
+
+/** Progress line for all clips, e.g. "All clips: 42 / 300 frames (1 clip unreadable)". */
+export function totalText(counts: FrameCounts, targetFrames: number): string {
+  let total = 0;
+  let unreadable = 0;
+  for (const n of counts.values()) {
+    if (n === null) unreadable++;
+    else total += n;
+  }
+  const note =
+    unreadable === 0
+      ? ''
+      : ` (${String(unreadable)} clip${unreadable === 1 ? '' : 's'} unreadable)`;
+  return `All clips: ${String(total)} / ${String(targetFrames)} frames${note}`;
+}
