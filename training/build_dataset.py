@@ -78,6 +78,7 @@ def main() -> int:
 
     stats = {s: {"clips": 0, "frames": 0, "boxes": 0, "empty": 0} for s in ("train", "val")}
     written: list[tuple[Path, list[dict]]] = []
+    clips_written: set[str] = set()  # clips with at least one frame in the dataset
     problems = 0
     for label_file in label_files:
         data = json.loads(label_file.read_text(encoding="utf-8"))
@@ -109,6 +110,7 @@ def main() -> int:
                 "".join(f"{line}\n" for line in lines), encoding="utf-8"
             )
             stats[split]["frames"] += 1
+            clips_written.add(data["clip"])
             stats[split]["boxes"] += len(lines)
             stats[split]["empty"] += 0 if lines else 1
             written.append((out / "images" / split / f"{name}.jpg", frame["boxes"]))
@@ -131,13 +133,13 @@ def main() -> int:
 
     for split, s in stats.items():
         print(f"{split}: {s['clips']} clips, {s['frames']} frames, {s['boxes']} boxes, {s['empty']} empty frames")
-    labelled_clips = [json.loads(f.read_text(encoding="utf-8"))["clip"] for f in label_files]
     for v in args.val:
-        if not any(v in clip for clip in labelled_clips):
-            print(f"note: --val {v} matches no labelled clip yet, so nothing is held out for it")
+        if not any(v in clip for clip in clips_written):
+            print(f"note: no labelled frames in a clip matching --val {v} yet, so nothing is held out for it")
     if stats["val"]["frames"] == 0:
-        print("warning: the val split is empty. Label frames in the clip you hold out with --val"
-              " (training needs it to measure the model; building the dataset is fine without).")
+        hint = "label frames in a held-out clip" if args.val else "pass --val <clip substring> to hold out a clip"
+        print(f"warning: the val split is empty; {hint}. Training needs it to measure the model;"
+              " building the dataset is fine without.")
     print(f"wrote {out / 'data.yaml'}" + (f" ({problems} frames skipped)" if problems else ""))
     return 0
 
