@@ -133,6 +133,13 @@ const onVideoFrame: VideoFrameRequestCallback = (_now, meta) => {
   if (!video.paused) {
     updateTimeUi();
     invalidate();
+  } else if (
+    !state.busy &&
+    state.shownT !== null &&
+    frameKey(meta.mediaTime) !== frameKey(state.shownT)
+  ) {
+    // A frame that arrived late (e.g. a slow seek) replaced the one whose labels are shown.
+    void navigate(() => Promise.resolve());
   }
   video.requestVideoFrameCallback(onVideoFrame);
 };
@@ -170,7 +177,9 @@ async function showTime(tSec: number): Promise<number> {
   // screen presents nothing new: then the wait times out and the frame is unchanged. If a
   // callback arrives later still, accept() notices the frame changed and refuses to save.
   const t = state.frameT;
-  const nearSec = Math.max(3 * state.frameDurSec, 0.1);
+  // The seek aims a quarter frame into the wanted frame, so its own frame is well under one
+  // frame duration before the target; anything further back is an older callback.
+  const nearSec = 1.5 * state.frameDurSec;
   const early =
     frameCount > countAtSeek && t !== null && t <= target + 1e-4 && target - t < nearSec;
   if (!early) await nextFrame(1000);
@@ -183,8 +192,10 @@ async function step(frames: number): Promise<void> {
   if (from === null) return;
   const durSec = state.frameDurSec;
   // Aim a quarter frame into the target frame's display interval: robust to small jitter.
-  let tSec = await showTime(from + frames * durSec + 0.25 * durSec);
-  if (frameKey(tSec) === frameKey(from) && frames !== 0) {
+  const firstTarget = from + frames * durSec + 0.25 * durSec;
+  let tSec = await showTime(firstTarget);
+  const atEnd = frames > 0 && firstTarget >= video.duration - 0.001;
+  if (frameKey(tSec) === frameKey(from) && frames !== 0 && !atEnd && !(frames < 0 && from <= 0)) {
     // landed short
     tSec = await showTime(from + (frames + Math.sign(frames)) * durSec + 0.25 * durSec);
   }
@@ -200,7 +211,11 @@ async function navigate(action: () => Promise<unknown>): Promise<void> {
   state.busy = true;
   try {
     leaveFrame();
-    video.pause();
+    if (!video.paused) {
+      video.pause();
+      // Let the last playback frame's callback land so frameT is the frame actually shown.
+      await nextFrame(100);
+    }
     await action();
     enterFrame();
   } catch (err) {
