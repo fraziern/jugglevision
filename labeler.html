@@ -48,6 +48,11 @@
       <aside class="labeler-side">
         <p id="save-status" class="mono">–</p>
         <p id="progress" class="mono">–</p>
+        <p id="model-status" class="mono">Model: loading…</p>
+        <label class="model-auto">
+          <input id="model-auto" type="checkbox" checked disabled />
+          Suggest boxes with the model on new frames
+        </label>
         <details open>
           <summary>Keys</summary>
           <dl class="keys">
@@ -65,6 +70,8 @@
             <dd>select next box / deselect</dd>
             <dt>X</dt>
             <dd>un-accept this frame</dd>
+            <dt>M</dt>
+            <dd>re-run the model on this frame (moves boxes onto its detections)</dd>
             <dt>wheel, right-drag</dt>
             <dd>zoom, pan; F fits</dd>
             <dt>Space</dt>
@@ -73,7 +80,8 @@
           <p class="hint">
             Box every ball you can see, including in a hand or partly hidden, tight to the ball's
             glow. A frame with no ball visible can be accepted empty. Dashed boxes are suggestions
-            from earlier frames and aren't saved until you accept.
+            (from earlier frames or the model) and aren't saved until you accept. Model boxes take
+            the ball of the nearest suggestion; new ones are unknown until you press 1–3.
           </p>
         </details>
         <h2>Accepted frames</h2>

@@ -1,3 +1,4 @@
+import type { Box } from '../detect/types';
 import type { BallId, FrameLabel, LabelBox } from './labels';
 
 /** Which part of a box a drag grabs. */
@@ -142,4 +143,48 @@ export function carryOver(
       return dragBox(box, 'move', dx * k, dy * k, widthPx, heightPx);
     })
     .filter(isUsableBox);
+}
+
+/**
+ * Combines model detections with the boxes already on a frame (carried over, or the user's).
+ * Each existing box takes the nearest unclaimed detection within its reach (twice its larger
+ * side, at least minReachPx, between centres): the detection's position with the box's ball.
+ * Existing boxes no detection matched stay as they are (the model may have missed a ball);
+ * unmatched detections are added as 'unknown' (the model has one class, no identities).
+ */
+export function mergeDetections(
+  current: readonly LabelBox[],
+  detected: readonly Box[],
+  minReachPx = 60,
+): LabelBox[] {
+  const centre = (b: Box): [number, number] => [(b.x1 + b.x2) / 2, (b.y1 + b.y2) / 2];
+  const pairs: { i: number; j: number; d: number }[] = [];
+  current.forEach((box, i) => {
+    const [cx, cy] = centre(box);
+    const reach = Math.max(minReachPx, 2 * Math.max(box.x2 - box.x1, box.y2 - box.y1));
+    detected.forEach((det, j) => {
+      const [dx, dy] = centre(det);
+      const d = Math.hypot(dx - cx, dy - cy);
+      if (d <= reach) pairs.push({ i, j, d });
+    });
+  });
+  pairs.sort((p, q) => p.d - q.d);
+  const matchOf = new Map<number, number>(); // current index -> detection index
+  const claimed = new Set<number>();
+  for (const { i, j } of pairs) {
+    if (matchOf.has(i) || claimed.has(j)) continue;
+    matchOf.set(i, j);
+    claimed.add(j);
+  }
+  const merged = current.map((box, i) => {
+    const det = detected[matchOf.get(i) ?? -1];
+    return det === undefined
+      ? { ...box }
+      : { ball: box.ball, x1: det.x1, y1: det.y1, x2: det.x2, y2: det.y2 };
+  });
+  detected.forEach((det, j) => {
+    if (!claimed.has(j))
+      merged.push({ ball: 'unknown', x1: det.x1, y1: det.y1, x2: det.x2, y2: det.y2 });
+  });
+  return merged;
 }

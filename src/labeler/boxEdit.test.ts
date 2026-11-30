@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { carryOver, dragBox, hitTest, isUsableBox, nextBallId, normalizeBox } from './boxEdit';
+import {
+  carryOver,
+  dragBox,
+  hitTest,
+  isUsableBox,
+  mergeDetections,
+  nextBallId,
+  normalizeBox,
+} from './boxEdit';
 import type { LabelBox } from './labels';
 
 const W = 1920;
@@ -106,5 +114,31 @@ describe('boxEdit', () => {
       // Clamped at the edge it keeps its size: still usable.
       expect(carryOver(prev, 2.1, W, H)).toEqual([b('red', 0, 0, 10, 10)]);
     });
+  });
+});
+
+describe('mergeDetections', () => {
+  const det = (x1: number, y1: number, x2: number, y2: number) => ({ x1, y1, x2, y2 });
+
+  it('moves each box to its nearest detection, keeping the ball', () => {
+    const current = [b('red', 100, 100, 120, 120), b('green', 300, 100, 320, 120)];
+    const merged = mergeDetections(current, [det(305, 104, 327, 126), det(96, 98, 118, 121)]);
+    expect(merged).toEqual([b('red', 96, 98, 118, 121), b('green', 305, 104, 327, 126)]);
+  });
+
+  it('keeps boxes the model missed and adds new detections as unknown', () => {
+    const current = [b('blue', 100, 100, 120, 120)];
+    const merged = mergeDetections(current, [det(900, 500, 920, 520)]);
+    expect(merged).toEqual([b('blue', 100, 100, 120, 120), b('unknown', 900, 500, 920, 520)]);
+  });
+
+  it('gives a detection to only one box: the nearer', () => {
+    const current = [b('red', 100, 100, 120, 120), b('green', 130, 100, 150, 120)];
+    const merged = mergeDetections(current, [det(128, 100, 148, 120)]);
+    expect(merged).toEqual([b('red', 100, 100, 120, 120), b('green', 128, 100, 148, 120)]);
+  });
+
+  it('with no boxes yet, every detection is unknown', () => {
+    expect(mergeDetections([], [det(1, 2, 11, 12)])).toEqual([b('unknown', 1, 2, 11, 12)]);
   });
 });

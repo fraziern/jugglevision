@@ -8,6 +8,7 @@ import {
   dragBox,
   hitTest,
   isUsableBox,
+  mergeDetections,
   nextBallId,
   normalizeBox,
   type Handle,
@@ -39,6 +40,9 @@ import {
 import { frameIndexAt, frameTimesFromMoov, seekTimeFor } from './mp4Index';
 import { fitView, pan, toVideo, zoomAt } from './viewTransform';
 import { formatTimeSec } from '../ui/format';
+import { computeLetterbox } from '../detect/letterbox';
+import type { Box } from '../detect/types';
+import { WorkerDetector } from '../detect/workerDetector';
 
 function byId<T extends HTMLElement>(id: string, type: new () => T): T {
   const el = document.getElementById(id);
@@ -60,6 +64,8 @@ const el = {
   message: byId('stage-message', HTMLElement),
   saveStatus: byId('save-status', HTMLElement),
   progress: byId('progress', HTMLElement),
+  modelStatus: byId('model-status', HTMLElement),
+  modelAuto: byId('model-auto', HTMLInputElement),
   frameList: byId('frame-list', HTMLOListElement),
 };
 
@@ -281,10 +287,91 @@ function enterFrame(): void {
     const { w, h } = videoSize();
     state.boxes = carryOver(previousFrames(labels, t), t, w, h);
     state.status = state.boxes.length > 0 ? 'suggested' : 'none';
+    if (el.modelAuto.checked) void suggestFromModel(false);
   }
   updateTimeUi();
   updateFrameUi();
   invalidate();
+}
+
+// --- model suggestions (SPEC 4.2: a trial model from training/train.py pre-boxes frames) --
+
+/** Latest trial model; train.py writes it. Dev server only, like the clips. */
+const suggestModel = { url: '/fixtures-private/models/ball-416.onnx', inputSizePx: 416 };
+const detector = new WorkerDetector();
+let modelReady = false;
+/** Bumped per request so only the latest model result is applied. */
+let suggestSeq = 0;
+
+async function initModel(): Promise<void> {
+  try {
+    const ready = await detector.init({
+      modelUrl: suggestModel.url,
+      inputSizePx: suggestModel.inputSizePx,
+      backend: 'webgpu',
+      classIds: [0], // the fine-tuned model's only class: ball
+    });
+    modelReady = true;
+    el.modelStatus.textContent = `Model: ball-${String(suggestModel.inputSizePx)} (${ready.backend})`;
+    if (el.modelAuto.checked && (state.status === 'suggested' || state.status === 'none')) {
+      void suggestFromModel(false);
+    }
+  } catch (err) {
+    detector.dispose();
+    el.modelStatus.textContent = 'Model: none (train one with training/train.py, then reload)';
+    console.info('No suggestion model', err);
+  }
+  el.modelAuto.disabled = !modelReady;
+}
+
+/** A function, not the property, so TS doesn't keep a narrowing of it across awaits. */
+function isPaused(): boolean {
+  return video.paused;
+}
+
+/** Ball boxes the model finds in the frame on screen, in video pixels. */
+async function detectBoxes(tSec: number): Promise<Box[]> {
+  const { w, h } = videoSize();
+  const lb = computeLetterbox(w, h, suggestModel.inputSizePx);
+  const bitmap = await createImageBitmap(video, {
+    resizeWidth: lb.scaledWidthPx,
+    resizeHeight: lb.scaledHeightPx,
+    resizeQuality: 'medium',
+  });
+  const result = await detector.detect(bitmap, tSec, w, h);
+  return result.detections.map((d) => d.box);
+}
+
+/**
+ * Runs the model on the frame on screen and merges its boxes into the current ones
+ * (mergeDetections). Automatic runs only touch unedited suggestions and are dropped if the
+ * frame changed or the user started editing meanwhile; `force` (key M) applies to any
+ * frame as an edit (an accepted frame saves at once).
+ */
+async function suggestFromModel(force: boolean): Promise<void> {
+  const t = state.shownT;
+  if (!modelReady || t === null || state.frameT !== t || !isPaused()) return;
+  const seq = ++suggestSeq;
+  let detected: Box[];
+  try {
+    detected = await detectBoxes(t);
+  } catch (err) {
+    el.modelStatus.textContent = `Model failed: ${err instanceof Error ? err.message : String(err)}`;
+    console.error('Model suggestion failed', err);
+    return;
+  }
+  const stillHere = seq === suggestSeq && state.shownT === t && isPaused() && state.drag === null;
+  if (!stillHere) return;
+  if (!force && state.status !== 'suggested' && state.status !== 'none') return;
+  state.boxes = mergeDetections(state.boxes, detected).filter(isUsableBox);
+  state.selected = null;
+  if (force) {
+    edited();
+  } else {
+    state.status = state.boxes.length > 0 ? 'suggested' : 'none';
+    updateFrameUi();
+    invalidate();
+  }
 }
 
 /** After any box edit: accepted frames save at once; others become drafts until accepted. */
@@ -834,6 +921,8 @@ window.addEventListener('keydown', (e) => {
     }
   } else if (key === 'x') {
     void unaccept();
+  } else if (key === 'm') {
+    if (canEdit() && state.drag === null) void suggestFromModel(true);
   } else if (key === 'f') {
     state.userZoomed = false;
     fitToCanvas();
@@ -883,6 +972,7 @@ window.addEventListener('beforeunload', (e) => {
 // --- start --------------------------------------------------------------------------------
 
 async function start(): Promise<void> {
+  void initModel();
   let clips: ClipInfo[];
   try {
     clips = await listClips();

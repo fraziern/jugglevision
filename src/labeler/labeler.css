@@ -102,3 +102,10 @@
   object-fit: contain;
   pointer-events: none;
 }
+
+.model-auto {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 8px;
+}

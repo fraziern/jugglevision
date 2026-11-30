@@ -57,7 +57,7 @@ npm run format     # apply Prettier
 ```
 
 - **Dev-only shortcut:** `?clip=/fixtures-private/<file>.mp4` loads a clip from the dev server.
-- **Ball labeller (dev only):** with `npm run dev`, open `/labeler.html` to box the balls in `fixtures-private/` clips frame by frame (keys are listed on the page). Labels and frame images are saved to `fixtures-private/labels/`. `python training/build_dataset.py --val A2 --preview 12` turns them into a YOLO dataset in `fixtures-private/datasets/ball/`, holding out clips matching `--val`; see [training/README.md](training/README.md).
+- **Ball labeller (dev only):** with `npm run dev`, open `/labeler.html` to box the balls in `fixtures-private/` clips frame by frame (keys are listed on the page). Labels and frame images are saved to `fixtures-private/labels/`. `python training/build_dataset.py --val A2 --preview 12` turns them into a YOLO dataset in `fixtures-private/datasets/ball/`, holding out clips matching `--val`; see [training/README.md](training/README.md). Once `python training/train.py` has written a trial model (`fixtures-private/models/ball-416.onnx`), the labeller loads it on page load and suggests boxes on new frames; `M` re-runs it on the current frame.
 - **Recording test clips:** see [docs/recording-fixtures.md](docs/recording-fixtures.md). Clips go in `fixtures-private/`, which is gitignored and must never be committed.
 - **Code layout and conventions:** see [CLAUDE.md](CLAUDE.md).
 
