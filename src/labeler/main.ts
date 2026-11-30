@@ -381,8 +381,13 @@ function stride(): number {
 // --- loading ------------------------------------------------------------------------------
 
 async function openClip(clip: string): Promise<void> {
-  // One load at a time: a second clip's events and index must not mix with this one's.
-  if (state.busy) return;
+  // One load at a time: a second clip's events and index must not mix with this one's. If a
+  // step or save is running, ignore the pick and show the loaded clip again in the menu.
+  if (state.busy) {
+    el.clipSelect.value = state.clip ?? '';
+    setSaveStatus('busy: choose the clip again in a moment');
+    return;
+  }
   state.busy = true;
   el.clipSelect.disabled = true;
   try {
