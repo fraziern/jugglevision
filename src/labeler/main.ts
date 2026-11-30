@@ -122,8 +122,11 @@ const state = {
 // --- frame timing -------------------------------------------------------------------------
 
 let frameWaiters: (() => void)[] = [];
+/** Frame callbacks so far: tells a callback for this seek from an older one. */
+let frameCount = 0;
 const onVideoFrame: VideoFrameRequestCallback = (_now, meta) => {
   state.frameT = meta.mediaTime;
+  frameCount++;
   const waiters = frameWaiters;
   frameWaiters = [];
   for (const w of waiters) w();
@@ -158,21 +161,20 @@ async function showTime(tSec: number): Promise<number> {
       { once: true },
     );
   });
+  const countAtSeek = frameCount;
   video.currentTime = target;
   await seeked;
-  // Wait for the presented frame to be the one at the target: a slow seek or a callback left
-  // over from playback must not leave frameT on another frame. (A seek within the frame
-  // already shown presents nothing new, but then frameT already matches.)
-  const matches = (): boolean => {
-    const t = state.frameT;
-    return t !== null && t <= target + 1e-4 && target - t < 3 * state.frameDurSec;
-  };
-  const deadlineMs = performance.now() + 2000;
-  while (!matches() && performance.now() < deadlineMs) {
-    await nextFrame(deadlineMs - performance.now());
-  }
-  if (!matches()) throw new Error(`Seek to ${target.toFixed(3)} s did not show a frame`);
-  return state.frameT ?? target;
+  // The seek's frame callback may come before or after `seeked`. One that came before counts
+  // only if it is plausibly this seek's frame (at or just before the target), not a leftover
+  // from playback; otherwise wait for the next callback. A seek within the frame already on
+  // screen presents nothing new: then the wait times out and the frame is unchanged. If a
+  // callback arrives later still, accept() notices the frame changed and refuses to save.
+  const t = state.frameT;
+  const nearSec = Math.max(3 * state.frameDurSec, 0.1);
+  const early =
+    frameCount > countAtSeek && t !== null && t <= target + 1e-4 && target - t < nearSec;
+  if (!early) await nextFrame(1000);
+  return state.frameT ?? video.currentTime;
 }
 
 /** Shows the frame `frames` steps from the current one (negative: back). */
