@@ -1,0 +1,53 @@
+import { decodeEnd2End, decodeRaw, detectLayout, type DecodeOptions } from './decode';
+import { inputToSource, type Letterbox } from './letterbox';
+import { nms } from './nms';
+import type { Box, Detection } from './types';
+
+export interface PostprocessOptions extends DecodeOptions {
+  /** NMS overlap threshold; only used for the raw layout (end-to-end has NMS built in). */
+  iouThreshold: number;
+  maxDetections: number;
+}
+
+/** Ultralytics' predict defaults; set classIds per use (e.g. sports ball only). */
+export const defaultPostprocess: PostprocessOptions = {
+  minScore: 0.25,
+  iouThreshold: 0.7,
+  maxDetections: 300,
+};
+
+function clampBox(box: Box, widthPx: number, heightPx: number): Box {
+  const clamp = (v: number, max: number): number => Math.min(Math.max(v, 0), max);
+  return {
+    x1: clamp(box.x1, widthPx),
+    y1: clamp(box.y1, heightPx),
+    x2: clamp(box.x2, widthPx),
+    y2: clamp(box.y2, heightPx),
+  };
+}
+
+/**
+ * Model output → detections in source (unmirrored video) pixels: decode either layout,
+ * NMS if raw, undo the letterbox, clamp to the frame, and drop boxes with no area left.
+ */
+export function postprocess(
+  data: Float32Array,
+  dims: readonly number[],
+  lb: Letterbox,
+  sourceWidthPx: number,
+  sourceHeightPx: number,
+  opts: PostprocessOptions = defaultPostprocess,
+): Detection[] {
+  const decoded =
+    detectLayout(dims) === 'raw'
+      ? nms(decodeRaw(data, dims, opts), opts.iouThreshold, opts.maxDetections)
+      : decodeEnd2End(data, dims, opts)
+          .sort((a, b) => b.score - a.score)
+          .slice(0, opts.maxDetections);
+  const out: Detection[] = [];
+  for (const det of decoded) {
+    const box = clampBox(inputToSource(det.box, lb), sourceWidthPx, sourceHeightPx);
+    if (box.x2 > box.x1 && box.y2 > box.y1) out.push({ ...det, box });
+  }
+  return out;
+}

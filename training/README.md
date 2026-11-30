@@ -4,7 +4,7 @@ Python tooling for the detector: ONNX export now, fine-tuning later (M4). Nothin
 
 ## Setup
 
-Python 3.10 or newer (developed on 3.12). Any env works (venv, conda); `python` below means that env's interpreter.
+Python 3.10 or newer (developed and tested on 3.12). Any env works (venv, conda); `python` below means that env's interpreter.
 
 ```bash
 python -m pip install -r training/requirements.txt

@@ -20,7 +20,7 @@ npm run lint       # ESLint + Prettier check
 
 ### Python (`training/`)
 
-Requires **Python 3.10 or newer** (developed and tested on 3.12). Which interpreter to use on this machine is in `CLAUDE.local.md` (uncommitted); call it directly, e.g. `<python> -m pip install -r training/requirements.txt`, `<python> training/export.py`. Dependencies are listed in `training/requirements.txt`; keep it updated and AGPL-compatible.
+Requires **Python 3.10 or newer** (developed and tested on 3.12). Which interpreter to use on this machine is in `CLAUDE.local.md` (uncommitted; without it, any `python` meeting that version); call it directly, e.g. `<python> -m pip install -r training/requirements.txt`, `<python> training/export.py`. Dependencies are listed in `training/requirements.txt`; keep it updated and AGPL-compatible.
 
 ## Layout (target)
 
