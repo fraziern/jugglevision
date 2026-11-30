@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DetectionResult, Detector, DetectorConfig, DetectorReady } from '../detect/detector';
+import type { DetectionResult, Detector, DetectorReady } from '../detect/detector';
 import { DetectorResetError } from '../detect/workerDetector';
 import { DetectionController } from './detectionController';
 
