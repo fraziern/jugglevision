@@ -73,13 +73,15 @@ describe('postprocess', () => {
   });
 
   it('a padding-only box cannot suppress an in-frame box it overlaps in the padding', () => {
+    // The padding box scores higher and overlaps by IoU 15/17 = 0.88 > 0.7 in input space,
+    // so NMS before the padding drop would suppress the in-frame box.
     const { data, dims } = raw([
-      [100, 66, 20, 20, cocoClass.sportsBall, 0.95], // y 56..76: mostly padding (top is 70)
-      [100, 60, 20, 10, cocoClass.sportsBall, 0.9], // y 55..65: padding only, overlaps it
+      [100, 62, 20, 16, cocoClass.sportsBall, 0.95], // y 54..70: padding only (top is 70)
+      [100, 63, 20, 16, cocoClass.sportsBall, 0.9], // y 55..71: just inside the frame
     ]);
     const dets = postprocess(data, dims, lb, 1920, 1080, balls);
     expect(dets).toHaveLength(1);
-    expect(dets[0]?.score).toBeCloseTo(0.95, 6);
+    expect(dets[0]?.score).toBeCloseTo(0.9, 6);
   });
 
   it('edge boxes are compared after clamping (documented difference from Ultralytics)', () => {
