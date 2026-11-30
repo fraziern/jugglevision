@@ -112,7 +112,7 @@ export class DetectionController {
       this.setStatus(status);
     } catch (err) {
       if (gen !== this.configGen || err instanceof DetectorResetError) return;
-      this.setStatus(`error: ${message(err)}`);
+      this.failed(err);
     }
   }
 
@@ -168,11 +168,7 @@ export class DetectionController {
         if (gen !== this.configGen || err instanceof DetectorResetError) return;
         // e.g. WebGPU device lost: stop rather than failing (and logging) every frame. The
         // menu goes to Off, so choosing the model again is a change that retries.
-        this.ready = null;
-        this.waitingVideo = null;
-        this.detector.dispose();
-        this.el.modelSelect.value = 'off';
-        this.setStatus(`error: ${message(err)} (choose a model to retry)`);
+        this.failed(err);
         console.error('Detection failed', err);
       })
       .finally(() => {
@@ -180,6 +176,8 @@ export class DetectionController {
         this.inFlight = false;
         const waiting = this.waitingVideo;
         this.waitingVideo = null;
+        // currentTime: a paused frame has no rVFC callback to give its mediaTime, and while
+        // paused currentTime is that frame's time. Only tags the result; no physics uses it.
         if (waiting?.paused === true) this.detectFrame(waiting, waiting.currentTime);
       });
   }
@@ -193,6 +191,18 @@ export class DetectionController {
       ['detect ms', ready ? `${ms(this.inferMs)} model / ${ms(this.roundTripMs)} total` : '–'],
       ['balls', ready && this.latest !== null ? String(this.latest.detections.length) : '–'],
     ];
+  }
+
+  /**
+   * Stops after a failed init or detection. The menu goes to Off, so choosing a model again
+   * is a real `change` that retries (re-selecting the selected option fires nothing).
+   */
+  private failed(err: unknown): void {
+    this.ready = null;
+    this.waitingVideo = null;
+    this.detector.dispose();
+    this.el.modelSelect.value = 'off';
+    this.setStatus(`error: ${message(err)} (choose a model to retry)`);
   }
 
   private setStatus(status: string): void {
