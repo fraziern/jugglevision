@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { computeLetterbox, inputToSource, rgbaToChw, sourceToInput } from './letterbox';
+import {
+  computeLetterbox,
+  inputToSource,
+  rgbaToChw,
+  roundHalfEven,
+  sourceToInput,
+} from './letterbox';
 
 describe('computeLetterbox', () => {
   it('fits 1920x1080 into 320: full width, centred vertically', () => {
     expect(computeLetterbox(1920, 1080, 320)).toEqual({
       sizePx: 320,
       scale: 320 / 1920,
+      scaleX: 320 / 1920,
+      scaleY: 180 / 1080,
       scaledWidthPx: 320,
       scaledHeightPx: 180,
       padXPx: 0,
@@ -19,6 +27,20 @@ describe('computeLetterbox', () => {
     expect(lb.scaledWidthPx).toBe(234);
     expect(lb.padXPx).toBe(91);
     expect(lb.padYPx).toBe(0);
+  });
+
+  it('rounds halves to even like Python, so sizes match the Python letterbox', () => {
+    // 481 * 320/640 = 240.5: Python round gives 240 (Math.round would give 241)
+    const lb = computeLetterbox(640, 481, 320);
+    expect(lb.scaledHeightPx).toBe(240);
+    expect(lb.padYPx).toBe(40);
+    expect([0.5, 1.5, 2.5, 2.4, 2.6, 3].map(roundHalfEven)).toEqual([0, 2, 2, 2, 3, 3]);
+  });
+
+  it('odd padding puts the extra pixel at the bottom/right (floor), like Python', () => {
+    const lb = computeLetterbox(1000, 497, 320); // scaled 320 x 159, padding 161
+    expect(lb.scaledHeightPx).toBe(159);
+    expect(lb.padYPx).toBe(80);
   });
 
   it('rejects empty sizes', () => {
@@ -42,6 +64,22 @@ describe('letterbox mapping', () => {
       expect(back.x2).toBeCloseTo(box.x2, 9);
       expect(back.y2).toBeCloseTo(box.y2, 9);
     }
+  });
+
+  it('maps the rounded image edges exactly to the frame edges (per-axis scale)', () => {
+    // 1366x768 at 416: height 768 * 416/1366 = 233.9 rounds to 234
+    const lb = computeLetterbox(1366, 768, 416);
+    const edges = {
+      x1: lb.padXPx,
+      y1: lb.padYPx,
+      x2: lb.padXPx + lb.scaledWidthPx,
+      y2: lb.padYPx + lb.scaledHeightPx,
+    };
+    const back = inputToSource(edges, lb);
+    expect(back.x1).toBeCloseTo(0, 9);
+    expect(back.y1).toBeCloseTo(0, 9);
+    expect(back.x2).toBeCloseTo(1366, 9);
+    expect(back.y2).toBeCloseTo(768, 9);
   });
 
   it('maps the input corners of the scaled image to the source frame corners', () => {

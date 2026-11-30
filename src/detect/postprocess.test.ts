@@ -51,6 +51,16 @@ describe('postprocess', () => {
     ]);
   });
 
+  it('caps the output after dropping padding-only boxes', () => {
+    const { data, dims } = raw([
+      [160, 30, 10, 10, cocoClass.sportsBall, 0.95], // padding only: dropped
+      [100, 100, 10, 10, cocoClass.sportsBall, 0.9],
+      [200, 150, 10, 10, cocoClass.sportsBall, 0.8],
+    ]);
+    const dets = postprocess(data, dims, lb, 1920, 1080, { ...balls, maxDetections: 1 });
+    expect(dets.map((d) => d.box)).toEqual([{ x1: 570, y1: 150, x2: 630, y2: 210 }]);
+  });
+
   it('clamps boxes to the frame and drops boxes entirely in the padding', () => {
     const { data, dims } = raw([
       [2, 75, 10, 10, cocoClass.sportsBall, 0.9], // overhangs the top-left corner

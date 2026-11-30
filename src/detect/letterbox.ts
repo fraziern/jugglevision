@@ -6,7 +6,14 @@ import type { Box } from './types';
  */
 export interface Letterbox {
   sizePx: number;
+  /** Fit scale before rounding the scaled size to whole pixels. */
   scale: number;
+  /**
+   * Actual per-axis scales after rounding (scaledWidthPx / srcWidthPx etc.): the image is
+   * stretched to the rounded size, so mapping back uses these, not `scale`.
+   */
+  scaleX: number;
+  scaleY: number;
   /** Size of the scaled frame inside the input. */
   scaledWidthPx: number;
   scaledHeightPx: number;
@@ -29,11 +36,13 @@ export function computeLetterbox(
     );
   }
   const scale = Math.min(sizePx / srcWidthPx, sizePx / srcHeightPx);
-  const scaledWidthPx = Math.round(srcWidthPx * scale);
-  const scaledHeightPx = Math.round(srcHeightPx * scale);
+  const scaledWidthPx = roundHalfEven(srcWidthPx * scale);
+  const scaledHeightPx = roundHalfEven(srcHeightPx * scale);
   return {
     sizePx,
     scale,
+    scaleX: scaledWidthPx / srcWidthPx,
+    scaleY: scaledHeightPx / srcHeightPx,
     scaledWidthPx,
     scaledHeightPx,
     padXPx: Math.floor((sizePx - scaledWidthPx) / 2),
@@ -41,23 +50,32 @@ export function computeLetterbox(
   };
 }
 
+/** Python's round(): halves go to the even neighbour, so sizes match Ultralytics exactly. */
+export function roundHalfEven(x: number): number {
+  const floor = Math.floor(x);
+  const diff = x - floor;
+  if (diff < 0.5) return floor;
+  if (diff > 0.5) return floor + 1;
+  return floor % 2 === 0 ? floor : floor + 1;
+}
+
 /** Model-input box → source (video) pixel box. */
 export function inputToSource(box: Box, lb: Letterbox): Box {
   return {
-    x1: (box.x1 - lb.padXPx) / lb.scale,
-    y1: (box.y1 - lb.padYPx) / lb.scale,
-    x2: (box.x2 - lb.padXPx) / lb.scale,
-    y2: (box.y2 - lb.padYPx) / lb.scale,
+    x1: (box.x1 - lb.padXPx) / lb.scaleX,
+    y1: (box.y1 - lb.padYPx) / lb.scaleY,
+    x2: (box.x2 - lb.padXPx) / lb.scaleX,
+    y2: (box.y2 - lb.padYPx) / lb.scaleY,
   };
 }
 
 /** Source (video) pixel box → model-input box; the inverse of inputToSource. */
 export function sourceToInput(box: Box, lb: Letterbox): Box {
   return {
-    x1: box.x1 * lb.scale + lb.padXPx,
-    y1: box.y1 * lb.scale + lb.padYPx,
-    x2: box.x2 * lb.scale + lb.padXPx,
-    y2: box.y2 * lb.scale + lb.padYPx,
+    x1: box.x1 * lb.scaleX + lb.padXPx,
+    y1: box.y1 * lb.scaleY + lb.padYPx,
+    x2: box.x2 * lb.scaleX + lb.padXPx,
+    y2: box.y2 * lb.scaleY + lb.padYPx,
   };
 }
 

@@ -40,12 +40,12 @@ export function postprocess(
 ): Detection[] {
   const decoded =
     detectLayout(dims) === 'raw'
-      ? nms(decodeRaw(data, dims, opts), opts.iouThreshold, opts.maxDetections)
-      : decodeEnd2End(data, dims, opts)
-          .sort((a, b) => b.score - a.score)
-          .slice(0, opts.maxDetections);
+      ? nms(decodeRaw(data, dims, opts), opts.iouThreshold) // sorted by score
+      : decodeEnd2End(data, dims, opts).sort((a, b) => b.score - a.score);
   const out: Detection[] = [];
   for (const det of decoded) {
+    // Cap after dropping boxes in the padding, so they don't use up the budget.
+    if (out.length >= opts.maxDetections) break;
     const box = clampBox(inputToSource(det.box, lb), sourceWidthPx, sourceHeightPx);
     if (box.x2 > box.x1 && box.y2 > box.y1) out.push({ ...det, box });
   }

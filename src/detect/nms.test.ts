@@ -49,6 +49,11 @@ describe('nms', () => {
     expect(kept).toHaveLength(2);
   });
 
+  it('keeps a box whose IoU equals the threshold (suppresses only above it)', () => {
+    const exact = nms([det(0, 0, 10, 10, 0.9), det(0, 0, 10, 5, 0.8)], 0.5); // IoU 0.5
+    expect(exact).toHaveLength(2);
+  });
+
   it('does not suppress across classes', () => {
     const kept = nms([det(0, 0, 10, 10, 0.9, 0), det(0, 0, 10, 10, 0.8, 32)], 0.5);
     expect(kept.map((d) => d.classId)).toEqual([0, 32]);

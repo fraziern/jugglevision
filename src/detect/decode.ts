@@ -3,7 +3,11 @@ import type { Detection } from './types';
 export interface DecodeOptions {
   /** Keep detections scoring at least this. */
   minScore: number;
-  /** Keep only these classes; undefined keeps all. */
+  /**
+   * Keep only detections whose *best* class is one of these (as Ultralytics' `classes`):
+   * an anchor that is mostly "person" is dropped, not demoted to its weaker ball score.
+   * Undefined keeps all.
+   */
   classIds?: ReadonlySet<number>;
 }
 
@@ -13,6 +17,7 @@ export type OutputLayout = 'raw' | 'end2end';
 /** Picks the layout from the output dims: [1, 4+C, N] raw or [1, K, 6] end-to-end. */
 export function detectLayout(dims: readonly number[]): OutputLayout {
   const [batch, a, b] = dims;
+  // [1, 84, 6] would read as end-to-end, but raw anchor counts are 21*(S/32)^2, never 6.
   if (dims.length === 3 && batch === 1 && a !== undefined && b !== undefined) {
     if (b === 6 && a !== 6) return 'end2end';
     if (a > 4 && b > 0) return 'raw';
@@ -41,27 +46,34 @@ export function decodeRaw(
   const n = dims[2] ?? 0;
   const numClasses = rows - 4;
   const at = (row: number, col: number): number => data[row * n + col] ?? 0;
-  const out: Detection[] = [];
-  for (let col = 0; col < n; col++) {
-    let bestScore = -1;
-    let bestClass = -1;
-    for (let c = 0; c < numClasses; c++) {
-      if (opts.classIds !== undefined && !opts.classIds.has(c)) continue;
-      const score = at(4 + c, col);
-      if (score > bestScore) {
-        bestScore = score;
-        bestClass = c;
+  // Best class per anchor. Rows outer, columns inner: reads the row-major tensor
+  // sequentially (~300k values per frame at 416), which matters in the per-frame path.
+  const bestScore = new Float32Array(n).fill(-1);
+  const bestClass = new Int32Array(n).fill(-1);
+  for (let c = 0; c < numClasses; c++) {
+    const base = (4 + c) * n;
+    for (let col = 0; col < n; col++) {
+      const score = data[base + col] ?? 0;
+      if (score > (bestScore[col] ?? 0)) {
+        bestScore[col] = score;
+        bestClass[col] = c;
       }
     }
-    if (bestClass < 0 || bestScore < opts.minScore) continue;
+  }
+  const out: Detection[] = [];
+  for (let col = 0; col < n; col++) {
+    const score = bestScore[col] ?? -1;
+    const classId = bestClass[col] ?? -1;
+    if (classId < 0 || score < opts.minScore) continue;
+    if (opts.classIds !== undefined && !opts.classIds.has(classId)) continue;
     const cx = at(0, col);
     const cy = at(1, col);
     const halfW = at(2, col) / 2;
     const halfH = at(3, col) / 2;
     out.push({
       box: { x1: cx - halfW, y1: cy - halfH, x2: cx + halfW, y2: cy + halfH },
-      score: bestScore,
-      classId: bestClass,
+      score,
+      classId,
     });
   }
   return out;

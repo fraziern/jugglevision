@@ -53,13 +53,17 @@ describe('decodeRaw', () => {
     ]);
   });
 
-  it('with a class filter, only scores of allowed classes count', () => {
-    const dets = decodeRaw(data, dims, { minScore: 0.15, classIds: new Set([1]) });
-    // Anchor 0's best allowed class is 1 (0.2); anchor 2's is 1 (0.3); anchor 1 is 0.1.
-    expect(dets.map((d) => [d.classId, Number(d.score.toFixed(3))])).toEqual([
-      [1, 0.2],
-      [1, 0.3],
-    ]);
+  it('the class filter drops anchors whose best class is not allowed (Ultralytics)', () => {
+    // Anchor 2 is mostly class 0 (0.6) with some class 1 (0.3): it must not become a
+    // class-1 detection, like a hand that scores a bit "ball": dropped, not demoted.
+    expect(decodeRaw(data, dims, { minScore: 0.15, classIds: new Set([1]) })).toEqual([]);
+    const dets = decodeRaw(data, dims, { minScore: 0.15, classIds: new Set([0]) });
+    expect(dets.map((d) => d.classId)).toEqual([0]);
+  });
+
+  it('keeps a score exactly at minScore', () => {
+    const t = rawTensor([[10, 10, 2, 2, 0.5]]);
+    expect(decodeRaw(t.data, t.dims, { minScore: 0.5 })).toHaveLength(1);
   });
 
   it('rejects data that does not match the dims', () => {
