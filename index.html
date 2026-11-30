@@ -30,6 +30,19 @@
       </label>
       <label><input id="mirror-toggle" type="checkbox" checked /> Mirror</label>
       <label><input id="marker-toggle" type="checkbox" checked /> Debug marker</label>
+      <label>
+        Detector
+        <select id="model-select">
+          <option value="off">Off</option>
+        </select>
+      </label>
+      <label>
+        Backend
+        <select id="backend-select">
+          <option value="webgpu" selected>WebGPU</option>
+          <option value="wasm">WASM</option>
+        </select>
+      </label>
     </header>
     <main id="stage" class="stage">
       <canvas id="video-canvas" hidden></canvas>

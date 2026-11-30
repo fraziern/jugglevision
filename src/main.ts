@@ -3,7 +3,10 @@ import { FrameScheduler } from './capture/frameScheduler';
 import { LoadSupersededError, type FrameSource, type VideoInfo } from './capture/frameSource';
 import { FrameStats } from './capture/frameStats';
 import { VideoFileSource } from './capture/videoFileSource';
+import { WorkerDetector } from './detect/workerDetector';
 import { drawDebugMarker } from './ui/debugMarker';
+import { DetectionController } from './ui/detectionController';
+import { drawDetections } from './ui/detectionOverlay';
 import { Hud } from './ui/hud';
 import { Ema } from './util/ema';
 import { PlaybackControls } from './ui/playbackControls';
@@ -40,6 +43,14 @@ controls.onScrubChange = (scrubbing) => {
 };
 const frameStats = new FrameStats();
 const hud = new Hud(byId('hud', HTMLPreElement));
+const detection = new DetectionController(
+  {
+    modelSelect: byId('model-select', HTMLSelectElement),
+    backendSelect: byId('backend-select', HTMLSelectElement),
+  },
+  new WorkerDetector(),
+  import.meta.env.BASE_URL,
+);
 
 // Main-thread (JS) time spent per frame, incl. HUD writes. GPU work from drawImage is
 // asynchronous and not included. Wall clock: perf HUD only, never physics.
@@ -62,9 +73,20 @@ videoCanvas.addOverlay((ctx, view) => {
 markerToggle.addEventListener('change', () => {
   videoCanvas.draw();
 });
+videoCanvas.addOverlay((ctx, view) => {
+  drawDetections(ctx, view, detection.detections);
+});
+detection.onResult = () => {
+  // A paused frame isn't redrawn by the frame loop, so show its boxes now.
+  if (activeSource?.video.paused === true) videoCanvas.draw();
+};
+void detection.configure();
 
 scheduler.onFrame((frame) => {
   const startMs = performance.now();
+  // Boxes from before a seek/loop belong to another moment: drop them.
+  if (frame.discontinuity) detection.clearResults();
+  if (activeSource !== null) detection.detectFrame(activeSource.video, frame.mediaTimeSec);
   videoCanvas.draw();
   controls.updateTime(frame.mediaTimeSec);
   frameStats.add(frame);
@@ -85,6 +107,7 @@ function updateHud(mediaTimeSec: number, frameIndex: number | null): void {
   hud.set('frame cpu', Number.isNaN(frameCpuMs.value) ? '–' : `${frameCpuMs.value.toFixed(2)} ms`);
   hud.set('t', `${mediaTimeSec.toFixed(3)} s`);
   hud.set('frame', frameIndex === null ? '–' : `#${String(frameIndex)}`);
+  for (const [label, value] of detection.hudLines()) hud.set(label, value);
 }
 
 function listenToVideo(video: HTMLVideoElement): void {
@@ -135,6 +158,7 @@ function deactivate(): void {
   activeSource = null;
   frameStats.reset();
   frameCpuMs.reset();
+  detection.clearResults();
   hud.clear();
 }
 
