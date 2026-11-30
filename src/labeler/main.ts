@@ -33,6 +33,7 @@ import {
   type ClipLabels,
   type LabelBox,
 } from './labels';
+import { FrameDurEstimator, stepTargets } from './frameStep';
 import { fitView, pan, toVideo, zoomAt } from './viewTransform';
 import { formatTimeSec } from '../ui/format';
 
@@ -101,8 +102,6 @@ const state = {
    * playing). Edits, drafts and saves use this, never frameT, which moves during playback.
    */
   shownT: null as number | null,
-  /** Estimated frame duration, learned from one-frame steps. */
-  frameDurSec: 1 / 60,
   boxes: [] as LabelBox[],
   status: 'none' as FrameStatus,
   /** Unaccepted edits per frame key, kept in memory only. */
@@ -124,15 +123,7 @@ const state = {
 let frameWaiters: (() => void)[] = [];
 /** Frame callbacks so far: tells a callback for this seek from an older one. */
 let frameCount = 0;
-/** Plausible frame durations (10-250 fps) for learning frameDurSec. */
-const minFrameDurSec = 0.004;
-const maxFrameDurSec = 0.1;
-
-function learnFrameDur(deltaSec: number): void {
-  if (deltaSec > minFrameDurSec && deltaSec < maxFrameDurSec) {
-    state.frameDurSec = 0.8 * state.frameDurSec + 0.2 * deltaSec;
-  }
-}
+const frameDur = new FrameDurEstimator();
 
 let lastPresentedFrames = -1;
 const onVideoFrame: VideoFrameRequestCallback = (_now, meta) => {
@@ -145,7 +136,7 @@ const onVideoFrame: VideoFrameRequestCallback = (_now, meta) => {
   if (!video.paused) {
     // Consecutive presented frames during playback (none skipped: presentedFrames + 1).
     if (previousT !== null && meta.presentedFrames === lastPresentedFrames + 1) {
-      learnFrameDur(meta.mediaTime - previousT);
+      frameDur.add(meta.mediaTime - previousT);
     }
     updateTimeUi();
     invalidate();
@@ -202,10 +193,12 @@ async function showTime(tSec: number): Promise<number> {
   const t = state.frameT;
   // The seek aims a quarter frame into the wanted frame, so its own frame is well under one
   // frame duration before the target; anything further back is an older callback.
-  const nearSec = Math.max(1.5 * state.frameDurSec, 0.05);
+  const nearSec = Math.max(1.5 * frameDur.durSec, 0.05);
   const early =
     frameCount > countAtSeek && t !== null && t <= target + 1e-4 && target - t < nearSec;
-  if (!early) await nextFrame(1000);
+  // A seek to the frame already shown presents nothing new; a new frame normally comes well
+  // within this (a later one is caught by resyncIfStale).
+  if (!early) await nextFrame(300);
   return state.frameT ?? video.currentTime;
 }
 
@@ -213,20 +206,15 @@ async function showTime(tSec: number): Promise<number> {
 async function step(frames: number): Promise<void> {
   const from = state.frameT;
   if (from === null) return;
-  if (frames === 0) return;
-  const durSec = state.frameDurSec;
-  const dir = Math.sign(frames);
-  // Aim a quarter frame into the target frame's display interval: robust to small jitter. If
-  // the frame doesn't change (frames longer than estimated), reach further, a little at a
-  // time so a one-frame step can't skip a frame.
   let tSec = from;
-  for (const extra of [0, 0.75, 1.5, 3, 6]) {
-    const target = from + (frames + dir * extra) * durSec + 0.25 * durSec;
+  for (const target of stepTargets(from, frames, frameDur.durSec, video.duration)) {
     tSec = await showTime(target);
     if (frameKey(tSec) !== frameKey(from)) break;
-    if (dir > 0 ? target >= video.duration - 0.001 : target <= 0) break; // at the clip's end
   }
-  if (Math.abs(frames) === 1) learnFrameDur(Math.abs(tSec - from));
+  // One frame back is exact, so the gap is the previous frame's true length. One forward is
+  // the current frame's length when it landed on the next frame (else larger: the estimator
+  // takes the minimum, so it doesn't matter).
+  if (Math.abs(frames) === 1) frameDur.add(Math.abs(tSec - from));
 }
 
 /** Runs one navigation at a time; ignores input while one is running. */
@@ -437,7 +425,10 @@ async function openClip(clip: string): Promise<void> {
     el.message.hidden = true;
     state.userZoomed = false;
     resizeCanvas();
-    await showTime(0.25 * state.frameDurSec);
+    frameDur.reset();
+    const firstT = await showTime(0);
+    // No frame callback at all (the seek showed nothing new): use the seek's time.
+    state.frameT ??= firstT;
     enterFrame();
     setSaveStatus(saved === null ? 'no labels yet' : 'loaded');
     updateProgress();
@@ -508,7 +499,7 @@ function updateProgress(): void {
       li.textContent = `${formatTimeSec(f.tSec)}  ${String(f.boxes.length)}`;
       if (frameKey(f.tSec) === currentKey) li.className = 'current';
       li.addEventListener('click', () => {
-        void navigate(() => showTime(f.tSec + 0.25 * state.frameDurSec));
+        void navigate(() => showTime(f.tSec + 0.25 * frameDur.durSec));
       });
       return li;
     }),
