@@ -2,16 +2,16 @@
 
 A browser app that watches you juggle LED balls through a webcam, tracks every ball, and lets you set two symmetrical virtual **targets** at the top of your pattern to aim each throw's peak at. Everything runs on your device: no video or frames leave the browser.
 
-**Status: early development.** The app can play clips and the live camera with performance stats. Ball detection, tracking and targets are still being built. The full plan is in [SPEC.md](SPEC.md).
+**Status: early development.** The app plays clips and the live camera with performance stats, and runs an object detector in the browser. The pretrained detector doesn't recognise the LED balls, so a ball model is being trained on labelled footage next. Tracking and targets are still to come. The full plan is in [SPEC.md](SPEC.md).
 
-| Milestone                                     | Status                                                                                  |
-| --------------------------------------------- | --------------------------------------------------------------------------------------- |
-| M0 Skeleton: clip player, camera, mirror, HUD | done                                                                                    |
-| M1 Detection                                  | in progress: 1.1 model export ✓, 1.2 pre/post-processing ✓ (not yet wired into the app) |
-| M2 Tracking                                   | not started                                                                             |
-| M3 Targets & hits (MVP)                       | not started                                                                             |
-| M4 Fine-tuning                                | not started                                                                             |
-| M5 Practice stats & drills                    | not started                                                                             |
+| Milestone                                     | Status                                                                                            |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| M0 Skeleton: clip player, camera, mirror, HUD | done                                                                                              |
+| M1 Detection                                  | in progress: 1.1 export ✓, 1.2 pre/post-processing ✓, 1.3 detector in the app ✓; 1.4–1.5 after M4 |
+| M2 Tracking                                   | not started                                                                                       |
+| M3 Targets & hits (MVP)                       | not started                                                                                       |
+| M4 Fine-tuning (moved ahead of 1.4)           | in progress: 4.1 ball labeller ✓; 4.2 labelling next                                              |
+| M5 Practice stats & drills                    | not started                                                                                       |
 
 ## What works now
 
@@ -20,6 +20,7 @@ A browser app that watches you juggle LED balls through a webcam, tracks every b
 - **Mirror** toggle (on by default) flips the display only.
 - **HUD** with capture fps, clip fps, missed frames, decoder drops, seeks/jumps, per-frame CPU time and media time.
 - **Debug marker**: a fixed crosshair that checks mirroring is display-only.
+- **Detector** (toolbar): runs a YOLO model in a Web Worker on WebGPU, falling back to WASM, and draws its boxes. Choose the model, the backend, and the classes: _Balls_ (sports ball only) or _All (debug)_, which draws every COCO class in amber to check the pipeline. The HUD shows the backend, detect time and ball count. The pretrained models don't detect the LED balls yet; that's what M4's fine-tuning is for.
 
 Use **desktop Chrome or Edge**. Firefox runs, but at about half the frame rate on 1080p60 clips.
 
@@ -56,6 +57,7 @@ npm run format     # apply Prettier
 ```
 
 - **Dev-only shortcut:** `?clip=/fixtures-private/<file>.mp4` loads a clip from the dev server.
+- **Ball labeller (dev only):** with `npm run dev`, open `/labeler.html` to box the balls in `fixtures-private/` clips frame by frame (keys are listed on the page). Labels and frame images are saved to `fixtures-private/labels/`. `python training/build_dataset.py --val A2 --preview 12` turns them into a YOLO dataset in `fixtures-private/datasets/ball/`, holding out clips matching `--val`; see [training/README.md](training/README.md).
 - **Recording test clips:** see [docs/recording-fixtures.md](docs/recording-fixtures.md). Clips go in `fixtures-private/`, which is gitignored and must never be committed.
 - **Code layout and conventions:** see [CLAUDE.md](CLAUDE.md).
 
