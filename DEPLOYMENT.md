@@ -12,7 +12,7 @@ On a machine set up as described in [README.md](README.md#setup):
 npm ci
 npm run test && npm run lint
 
-# Models (from step 1.3, when the app loads them). Not committed; generate them:
+# Models: the app loads them from models/. Not committed; generate them:
 python -m pip install -r training/requirements.txt
 python training/export.py
 python training/smoke_test.py
@@ -20,7 +20,9 @@ python training/smoke_test.py
 npm run build      # output: dist/
 ```
 
-Vite copies `public/` into `dist/`, so the exported models end up in `dist/models/`. _(From step 1.3)_ onnxruntime-web fetches its `.wasm` files from a CDN by default; the app should point `wasmPaths` at copies served from this site instead, so a deployment makes no third-party requests. Those files then need deploying too. Which models a deployment ships, possibly only the default chosen in step 1.4, is still to be decided. Ship only the ones the app uses.
+Vite copies `public/` into `dist/`, so the exported models end up in `dist/models/` (~10 MB each). The Detector menu lists all four; which ones a deployment ships, possibly only the default chosen in step 1.4, is still to be decided. A missing model shows an error in the HUD only when selected.
+
+ONNX Runtime Web is bundled into the detector worker, and its engine (`ort-wasm-simd-threaded.asyncify-<hash>.wasm`, ~29 MB, ~7 MB compressed) is emitted into `dist/assets/` and loaded from this site. It is never fetched from a CDN, so a deployment makes no third-party requests.
 
 ## 2. Host `dist/`
 
@@ -28,12 +30,13 @@ Upload the contents of `dist/` to the web root, or to a subpath (see _Base path_
 
 ### Requirements
 
-| Requirement                                                                                                                   | Why                                                                                                                                                                                                                                                                                           |
-| ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **HTTPS** (or `localhost`)                                                                                                    | Browsers only allow camera access (`getUserMedia`) and WebGPU on secure pages.                                                                                                                                                                                                                |
-| Correct MIME types: `.js` as `text/javascript`, `.wasm` as `application/wasm`                                                 | Module scripts and the ONNX Runtime WASM backend won't load otherwise. Most hosts do this already.                                                                                                                                                                                            |
-| `.onnx` served as binary (`application/octet-stream`), not compressed twice                                                   | Model download. Brotli/gzip are fine if the host sets `Content-Encoding` correctly.                                                                                                                                                                                                           |
-| _(from step 1.3, to be confirmed)_ `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` | Only needed if the WASM fallback uses multiple threads (SharedArrayBuffer). Step 1.3 will record whether this is required. GitHub Pages can't set these headers; the usual workaround there is a service worker such as coi-serviceworker, or `Cross-Origin-Embedder-Policy: credentialless`. |
+| Requirement                                                                     | Why                                                                                                                                                                                                                                                                                                                                                           |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **HTTPS** (or `localhost`)                                                      | Browsers only allow camera access (`getUserMedia`) and WebGPU on secure pages.                                                                                                                                                                                                                                                                                |
+| Correct MIME types: `.js` as `text/javascript`, `.wasm` as `application/wasm`   | Module scripts and the ONNX Runtime WASM backend won't load otherwise. Most hosts do this already.                                                                                                                                                                                                                                                            |
+| `.wasm` and `.onnx` compressed (Brotli/gzip) if the host can                    | ~29 MB engine + ~10 MB per model on first load; both compress well.                                                                                                                                                                                                                                                                                           |
+| `.onnx` served as binary (`application/octet-stream`), not compressed twice     | Model download. Brotli/gzip are fine if the host sets `Content-Encoding` correctly.                                                                                                                                                                                                                                                                           |
+| **Not required:** `Cross-Origin-Opener-Policy` / `Cross-Origin-Embedder-Policy` | Only multithreaded WASM needs them. The app runs WASM single-threaded when the page isn't cross-origin isolated (step 1.3), and WebGPU doesn't need them. Setting `COOP: same-origin` + `COEP: require-corp` (or `credentialless`) is an optional speed-up for the WASM fallback only. GitHub Pages can't set headers; there it simply stays single-threaded. |
 
 ### Base path
 
@@ -48,7 +51,7 @@ The hashed files in `dist/assets/` can be cached forever. Serve `index.html` wit
 1. Open the site over HTTPS in desktop Chrome or Edge.
 2. Choose _Camera_ in the Source menu and allow access. A live picture and HUD fps should appear.
 3. Open a local clip. It plays from your disk and nothing is uploaded; the browser's Network tab should show no requests carrying video.
-4. _(from step 1.3)_ Detection boxes appear, and the HUD shows the backend (WebGPU or WASM).
+4. Open a juggling clip: green boxes appear on the balls and the HUD's `detector` line shows `webgpu · <model>`. Choose _WASM_ in the Backend menu: boxes still appear (slower). DevTools → Network should show only same-origin requests (page, worker, `.wasm`, `.onnx`).
 
 ## 4. AGPL-3.0 obligations
 
