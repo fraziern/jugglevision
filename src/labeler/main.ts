@@ -184,7 +184,11 @@ async function waitForFrame(expectSec: number, timeoutMs: number): Promise<boole
 
 /** Index of the frame on screen in clipFrames.timesSec. */
 function currentFrameIndex(): number {
-  return frameIndexAt(clipFrames.timesSec, (state.frameT ?? 0) - clipFrames.offsetSec);
+  return frameIndexAt(
+    clipFrames.timesSec,
+    (state.frameT ?? 0) - clipFrames.offsetSec,
+    frameMatchSec,
+  );
 }
 
 /**
@@ -212,7 +216,7 @@ async function step(frames: number): Promise<void> {
 
 /** Shows the frame displayed at tSec (a time as Chrome reports it). */
 async function showTime(tSec: number): Promise<void> {
-  await showFrame(frameIndexAt(clipFrames.timesSec, tSec - clipFrames.offsetSec));
+  await showFrame(frameIndexAt(clipFrames.timesSec, tSec - clipFrames.offsetSec, frameMatchSec));
 }
 
 /** Runs one navigation at a time; ignores input while one is running. */
@@ -377,7 +381,10 @@ function stride(): number {
 // --- loading ------------------------------------------------------------------------------
 
 async function openClip(clip: string): Promise<void> {
+  // One load at a time: a second clip's events and index must not mix with this one's.
+  if (state.busy) return;
   state.busy = true;
+  el.clipSelect.disabled = true;
   try {
     state.clip = null;
     state.labels = null;
@@ -449,6 +456,7 @@ async function openClip(clip: string): Promise<void> {
     showError(err);
   } finally {
     state.busy = false;
+    el.clipSelect.disabled = false;
   }
 }
 

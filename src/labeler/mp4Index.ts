@@ -112,6 +112,7 @@ export function frameTimesFromMoov(moovBytes: Uint8Array): number[] {
     // the media time shown at that point.
     let startDelaySec = 0;
     let mediaStart = 0;
+    let editEndSec = Infinity;
     const elst = child(view, child(view, trak, 'edts') ?? { type: '', start: 0, end: 0 }, 'elst');
     if (elst !== undefined) {
       const v1 = view.getUint8(elst.start) === 1;
@@ -125,6 +126,8 @@ export function frameTimesFromMoov(moovBytes: Uint8Array): number[] {
           continue;
         }
         mediaStart = mediaTime;
+        // Duration 0 means "to the end"; otherwise frames after the edit aren't shown.
+        if (duration > 0) editEndSec = startDelaySec + duration / movieTimescale;
         break;
       }
     }
@@ -133,8 +136,8 @@ export function frameTimesFromMoov(moovBytes: Uint8Array): number[] {
       (d, i) => (d + (offsets[i] ?? 0) - mediaStart) / timescale + startDelaySec,
     );
     times.sort((a, b) => a - b);
-    // Frames before the edit's start aren't shown (e.g. B-frame lead-in).
-    return times.filter((t) => t >= -1e-9).map((t) => Math.max(0, t));
+    // Frames before the edit's start (e.g. B-frame lead-in) or after its end aren't shown.
+    return times.filter((t) => t >= -1e-9 && t < editEndSec - 1e-9).map((t) => Math.max(0, t));
   }
   throw new Error('MP4 has no video track');
 }
@@ -159,15 +162,18 @@ export async function readMoov(read: RangeReader, fileSize: number): Promise<Uin
   throw new Error('MP4 has no moov box');
 }
 
-/** Index of the frame shown at tSec: the last frame starting at or before it. */
-export function frameIndexAt(times: readonly number[], tSec: number): number {
+/**
+ * Index of the frame shown at tSec: the last frame starting at or before it. `slackSec`
+ * absorbs rounding (reported times are whole microseconds); keep it far below a frame.
+ */
+export function frameIndexAt(times: readonly number[], tSec: number, slackSec = 1e-6): number {
   let lo = 0;
   let hi = times.length - 1;
   if (hi < 0) return -1;
   if (tSec < (times[0] ?? 0)) return 0;
   while (lo < hi) {
     const mid = (lo + hi + 1) >> 1;
-    if ((times[mid] ?? Infinity) <= tSec + 1e-6) lo = mid;
+    if ((times[mid] ?? Infinity) <= tSec + slackSec) lo = mid;
     else hi = mid - 1;
   }
   return lo;

@@ -108,7 +108,7 @@ describe('frameTimesFromMoov', () => {
             [1, 100],
             [1, 100],
           ],
-          elst: [[400, 100]],
+          elst: [[500, 100]],
         }),
       ),
     );
@@ -132,6 +132,27 @@ describe('frameTimesFromMoov', () => {
     );
     expect(times[0]).toBeCloseTo(0.05);
     expect(times[1]).toBeCloseTo(0.05 + 10 / 600);
+  });
+
+  it('drops frames after the edit ends; negative composition offsets work', () => {
+    const times = frameTimesFromMoov(
+      moov(
+        trak({
+          handler: 'vide',
+          timescale: 1000,
+          stts: [[4, 100]],
+          ctts: [
+            [1, 0],
+            [1, 200],
+            [1, -100],
+            [1, -100],
+          ],
+          elst: [[300, 0]], // movie timescale 1000: shows 0.3 s
+        }),
+      ),
+    );
+    // pts 0, 300, 100, 200 -> sorted 0, 100, 200, 300; the edit ends at 0.3 s.
+    expect(times).toEqual([0, 0.1, 0.2]);
   });
 
   it('rejects files without a video track or a moov', () => {
@@ -170,6 +191,11 @@ describe('frame lookup', () => {
     expect(frameIndexAt(times, 5)).toBe(4);
     expect(frameIndexAt(times, -1)).toBe(0);
     expect(frameIndexAt([], 1)).toBe(-1);
+  });
+
+  it('frameIndexAt absorbs microsecond rounding with a slack', () => {
+    expect(frameIndexAt(times, 0.0337 - 2e-6)).toBe(1);
+    expect(frameIndexAt(times, 0.0337 - 2e-6, 0.0005)).toBe(2);
   });
 
   it('seekTimeFor lands inside the frame, also the last one', () => {
