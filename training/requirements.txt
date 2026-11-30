@@ -1,0 +1,5 @@
+# Export/fine-tuning tooling only; nothing here ships to the browser.
+# Licences: ultralytics AGPL-3.0, torch BSD-3, onnx Apache-2.0, onnxruntime MIT.
+ultralytics>=8.4,<9   # 8.4 adds YOLO26
+onnx>=1.17
+onnxruntime>=1.20

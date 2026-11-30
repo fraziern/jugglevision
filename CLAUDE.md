@@ -18,6 +18,10 @@ npm run lint       # ESLint + Prettier check
 
 (Create these scripts in M0 if they don't exist yet.)
 
+### Python (`training/`)
+
+Use the conda env **`py312`** (Python 3.12): `C:\Users\Nick\anaconda3\envs\py312\python.exe`. It isn't activated by default and its `Scripts\` isn't on PATH, so call that interpreter directly (e.g. `<py312>\python.exe -m pip install -r training/requirements.txt`, `<py312>\python.exe training/export.py`). Dependencies are listed in `training/requirements.txt`; keep it updated and AGPL-compatible.
+
 ## Layout (target)
 
 ```

@@ -105,6 +105,7 @@ Each step is small, self-contained, and ends with a **Done when** check that can
 
 - **1.1 Model export.** `training/export.py` exports COCO-pretrained YOLO11n and YOLO26n to ONNX at 320 and 416. Document output tensor shapes in `training/README.md`. Weights go in `public/models/` (or are fetched by a script; decide based on size).
   *Done when:* the four `.onnx` files exist and pass a Python `onnxruntime` smoke run on one image.
+  *Decisions (2026-11-30):* the `.onnx` files (~10 MB each) are **not committed**; `export.py` regenerates them into `public/models/` (gitignored). Revisit when choosing what a deployed build ships (1.4). YOLO26 is exported end-to-end (NMS-free, `[1, 300, 6]`); YOLO11 is raw (`[1, 84, N]`, needs NMS in 1.2). Opset 17, fp32, static 1×3×S×S. Shapes and layouts are in `training/README.md`.
 - **1.2 Pre/post-processing (pure).** Letterbox resize, output decode, class filter ("sports ball" for COCO, "ball" later), confidence threshold, NMS, then map boxes back to video pixel coords. All pure functions.
   *Done when:* Vitest covers letterbox round-trip, decode of a hand-built tensor, and NMS on overlapping boxes.
 - **1.3 Detector worker.** A `Detector` interface; ORT Web runs in a Web Worker with WebGPU and falls back to WASM; frames are transferred as `ImageBitmap`. Boxes are drawn on the overlay. The HUD shows backend + detector ms.

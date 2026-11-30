@@ -17,3 +17,8 @@ runs/
 
 .DS_Store
 Thumbs.db
+
+# Downloaded .pt weights (re-fetched by training/export.py)
+training/weights/
+# Exported models: reproducible via training/export.py, ~10 MB each (SPEC 1.1)
+public/models/*.onnx

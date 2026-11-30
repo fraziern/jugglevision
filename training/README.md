@@ -1,0 +1,43 @@
+# training/
+
+Python tooling for the detector: ONNX export now, fine-tuning later (M4). Nothing here ships to the browser except the `.onnx` files it writes to `public/models/`.
+
+## Setup
+
+Use the conda env `py312` (see CLAUDE.md), calling its interpreter directly:
+
+```bash
+<py312>/python.exe -m pip install -r training/requirements.txt
+```
+
+On Windows, onnxruntime ≥ 1.2x crashes on `import` (segfault, no message) if the env ships an old MSVC runtime (`msvcp140.dll` < 14.40). Fix: `conda install -n py312 "vc14_runtime>=14.40"`.
+
+## Export (SPEC step 1.1)
+
+```bash
+<py312>/python.exe training/export.py        # yolo11n + yolo26n at 320 and 416
+<py312>/python.exe training/smoke_test.py    # onnxruntime run on a sample image
+```
+
+`export.py` downloads the official COCO-pretrained `.pt` weights into `training/weights/` (gitignored) and writes `public/models/<model>-<imgsz>.onnx`. Settings: opset 17, static batch 1, fp32, no onnxslim (it segfaulted on Windows; ORT optimises the graph at load anyway).
+
+The `.onnx` files are **not committed** (~10 MB each, and reproducible from this script). Run `export.py` after cloning.
+
+## Model I/O
+
+All models take `images`: `float32 [1, 3, S, S]`, RGB, values 0–1, letterboxed to S×S with grey (114/255) padding. S is 320 or 416.
+
+| File               | Output `output0` | Layout                                                                                 | Needs NMS          |
+| ------------------ | ---------------- | -------------------------------------------------------------------------------------- | ------------------ |
+| `yolo11n-320.onnx` | `[1, 84, 2100]`  | per anchor (column): `cx, cy, w, h` (input px), then 80 class scores (already sigmoid) | yes                |
+| `yolo11n-416.onnx` | `[1, 84, 3549]`  | as above                                                                               | yes                |
+| `yolo26n-320.onnx` | `[1, 300, 6]`    | per row: `x1, y1, x2, y2` (input px), `score`, `class`; unused rows have score ≈ 0     | no (NMS-free head) |
+| `yolo26n-416.onnx` | `[1, 300, 6]`    | as above                                                                               | no                 |
+
+Anchor counts: S²/8² + S²/16² + S²/32² (2100 at 320, 3549 at 416). Box coordinates are in letterboxed input pixels; undo the letterbox (subtract padding, divide by scale) to get video pixels. COCO class 32 is `sports ball`; class 0 is `person`.
+
+Smoke-test results on Ultralytics' `bus.jpg` (score ≥ 0.25): every model finds the people in the image (YOLO11: 32–35 raw candidates before NMS; YOLO26: 4–5 final detections).
+
+## Licences
+
+Ultralytics code and the YOLO11/YOLO26 weights are AGPL-3.0, which matches this project. The weights are trained on COCO (annotations CC BY 4.0). torch is BSD-3, onnx is Apache-2.0 and onnxruntime is MIT.
