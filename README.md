@@ -1,0 +1,68 @@
+# Juggle Targets
+
+A browser app that watches you juggle LED balls through a webcam, tracks every ball, and lets you set two symmetrical virtual **targets** at the top of your pattern to aim each throw's peak at. Everything runs on your device: no video or frames leave the browser.
+
+**Status: early development.** The app can play clips and the live camera with performance stats. Ball detection, tracking and targets are still being built. The full plan is in [SPEC.md](SPEC.md).
+
+| Milestone                                     | Status                                                                                  |
+| --------------------------------------------- | --------------------------------------------------------------------------------------- |
+| M0 Skeleton: clip player, camera, mirror, HUD | done                                                                                    |
+| M1 Detection                                  | in progress: 1.1 model export ✓, 1.2 pre/post-processing ✓ (not yet wired into the app) |
+| M2 Tracking                                   | not started                                                                             |
+| M3 Targets & hits (MVP)                       | not started                                                                             |
+| M4 Fine-tuning                                | not started                                                                             |
+| M5 Practice stats & drills                    | not started                                                                             |
+
+## What works now
+
+- **Open a clip** (file picker or drag-and-drop) and play, pause, scrub, or change speed (0.1×–2×). Space toggles play.
+- **Live camera**: choose _Camera_ in the Source menu (front camera, up to 1280×720 at 60 fps). Switching back to _Clip_ resumes the last clip and turns the camera off.
+- **Mirror** toggle (on by default) flips the display only.
+- **HUD** with capture fps, clip fps, missed frames, decoder drops, seeks/jumps, per-frame CPU time and media time.
+- **Debug marker**: a fixed crosshair that checks mirroring is display-only.
+
+Use **desktop Chrome or Edge**. Firefox runs, but at about half the frame rate on 1080p60 clips.
+
+## Setup
+
+Requirements: Node.js 20+ and npm. For the model tools: Python 3.10+ (developed and tested on 3.12).
+
+```bash
+npm install
+npm run dev        # http://localhost:5173
+```
+
+The camera needs a secure page; `localhost` counts.
+
+### Models
+
+The detector models aren't committed (about 10 MB each). Generate them once after cloning:
+
+```bash
+python -m pip install -r training/requirements.txt
+python training/export.py        # writes public/models/*.onnx
+python training/smoke_test.py    # optional: checks every model runs
+```
+
+See [training/README.md](training/README.md) for the model formats and a fix for a Windows onnxruntime crash.
+
+## Development
+
+```bash
+npm run build      # type-check + production build into dist/
+npm run test       # unit tests (Vitest)
+npm run lint       # ESLint + Prettier check
+npm run format     # apply Prettier
+```
+
+- **Dev-only shortcut:** `?clip=/fixtures-private/<file>.mp4` loads a clip from the dev server.
+- **Recording test clips:** see [docs/recording-fixtures.md](docs/recording-fixtures.md). Clips go in `fixtures-private/`, which is gitignored and must never be committed.
+- **Code layout and conventions:** see [CLAUDE.md](CLAUDE.md).
+
+## Deployment
+
+See [DEPLOYMENT.md](DEPLOYMENT.md).
+
+## Licence
+
+[AGPL-3.0](LICENSE). The detector uses Ultralytics YOLO (AGPL-3.0). If you host a modified version, you must offer its source to its users; see DEPLOYMENT.md.

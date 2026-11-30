@@ -1,0 +1,65 @@
+# Deploying Juggle Targets
+
+The app is a **static site**: a Vite build of HTML, JS and CSS plus the ONNX model files. There is no server-side code, and no video or frames are ever uploaded. Any static host that serves HTTPS works, such as GitHub Pages, Netlify, Cloudflare Pages, or nginx.
+
+> **Status:** written during M1. Steps marked _(from step N)_ aren't needed until that part of the app exists. This file is updated whenever a step changes how the app is built or hosted.
+
+## 1. Build
+
+On a machine set up as described in [README.md](README.md#setup):
+
+```bash
+npm ci
+npm run test && npm run lint
+
+# Models (from step 1.3, when the app loads them). Not committed; generate them:
+python -m pip install -r training/requirements.txt
+python training/export.py
+python training/smoke_test.py
+
+npm run build      # output: dist/
+```
+
+Vite copies `public/` into `dist/`, so the exported models end up in `dist/models/`. Which models a deployment ships, possibly only the default chosen in step 1.4, is still to be decided. Ship only the ones the app uses.
+
+## 2. Host `dist/`
+
+Upload the contents of `dist/` to the web root, or to a subpath (see _Base path_ below).
+
+### Requirements
+
+| Requirement                                                                                                                   | Why                                                                                                                                                              |
+| ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **HTTPS** (or `localhost`)                                                                                                    | Browsers only allow camera access (`getUserMedia`) and WebGPU on secure pages.                                                                                   |
+| Correct MIME types: `.js` as `text/javascript`, `.wasm` as `application/wasm`                                                 | Module scripts and the ONNX Runtime WASM backend won't load otherwise. Most hosts do this already.                                                               |
+| `.onnx` served as binary (`application/octet-stream`), not compressed twice                                                   | Model download. Brotli/gzip are fine if the host sets `Content-Encoding` correctly.                                                                              |
+| _(from step 1.3, to be confirmed)_ `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` | Only needed if the WASM fallback uses multiple threads (SharedArrayBuffer). Step 1.3 will record whether this is required. GitHub Pages can't set these headers. |
+
+### Base path
+
+The build assumes the site is served from `/`. To serve from a subpath (e.g. `https://user.github.io/juggle-targets/`), build with `npx vite build --base=/juggle-targets/`.
+
+### Caching
+
+The hashed files in `dist/assets/` can be cached forever. Serve `index.html` with `no-cache`. Model files aren't hashed, so if a model changes, use a short cache time or a new file name.
+
+## 3. Check the deployment
+
+1. Open the site over HTTPS in desktop Chrome or Edge.
+2. Choose _Camera_ in the Source menu and allow access. A live picture and HUD fps should appear.
+3. Open a local clip. It plays from your disk and nothing is uploaded; the browser's Network tab should show no requests carrying video.
+4. _(from step 1.3)_ Detection boxes appear, and the HUD shows the backend (WebGPU or WASM).
+
+## 4. AGPL-3.0 obligations
+
+The project is AGPL-3.0, and the detector weights (Ultralytics YOLO) are AGPL-3.0 too. If you host the app, especially a modified version, its users must be able to get the corresponding source:
+
+- Link to the source repository from the app or its host page, at the exact commit you deployed.
+- Keep `LICENSE` with the source.
+- If you ship fine-tuned weights (M4), they're covered too; publish them with the source. The private training footage stays private (SPEC D12).
+
+## 5. Never deploy
+
+- `fixtures-private/` or any recorded clips (it's gitignored, and the build never includes it, so keep it that way).
+- `training/weights/` (`.pt` files). They aren't needed at runtime.
+- `CLAUDE.local.md`, `.env*` or other local files.

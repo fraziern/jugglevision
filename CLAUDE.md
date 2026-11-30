@@ -55,6 +55,8 @@ training/              # Python fine-tuning scripts (not shipped)
 - For tracking/hit changes, run the fixture regression and compare peak/hit logs before and after.
 - Show perf numbers in the HUD (capture fps, tracker ms, detector ms, detector cadence); don't regress the ≥ 50 fps budget.
 - Work milestone by milestone (SPEC.md §6). Finish and verify one before starting the next.
+- **After each SPEC.md step is complete, update `README.md`** (create it if it doesn't exist). It's the user-facing overview: what the app does, current status (which milestones and steps are done), how to set up, run and use it, and anything a new contributor needs, such as the model export. Keep it in sync with what actually works; don't describe planned features as done.
+- **Keep `DEPLOYMENT.md` up to date** with instructions for deploying the final project: build, which files to host, hosting requirements (HTTPS for the camera, any headers WebGPU/WASM need), how the models get there, and AGPL obligations for a hosted instance. Update it in the same commit whenever a step changes any of these.
 - **After every commit, run the `code-reviewer` agent** (`.claude/agents/code-reviewer.md`) on that commit. Report its findings to the user, fix real bugs and CLAUDE.md violations in a follow-up commit (then review that commit too), and say which findings were skipped and why. For the repo's first commit there is no `HEAD~1`, so tell the agent to review `git show HEAD` instead.
 - When a SPEC.md open question blocks work, ask rather than guess; if you must pick, choose the SPEC default and note it in SPEC.md.
 
