@@ -5,7 +5,15 @@ describe('labelerPlugin request checks', () => {
   it('accepts plain clip names only', () => {
     expect(isClipName('20261130_A1_lights-on_01.mp4')).toBe(true);
     expect(isClipName('clip.MOV')).toBe(true);
-    for (const bad of ['../secret.mp4', 'a/b.mp4', 'a\\b.mp4', '.hidden.mp4', 'x.txt', 'a..mp4']) {
+    for (const bad of [
+      '../secret.mp4',
+      'a/b.mp4',
+      'a\\b.mp4',
+      '.hidden.mp4',
+      'x.txt',
+      'a..mp4',
+      'clip.webm',
+    ]) {
       expect(isClipName(bad), bad).toBe(false);
     }
   });

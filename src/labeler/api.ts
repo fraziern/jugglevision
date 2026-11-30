@@ -1,4 +1,5 @@
 import { parseLabels, type ClipLabels } from './labels';
+import { readMoov } from './mp4Index';
 
 /** Client for the dev-server API in tools/labelerPlugin.ts (same origin, `npm run dev` only). */
 const base = '/__labeler/api/';
@@ -63,6 +64,25 @@ export async function deleteFrameImage(clip: string, key: string): Promise<void>
       headers,
     }),
   );
+}
+
+/** The clip's moov box, read with HTTP Range requests (only box headers and moov). */
+export async function readClipMoov(clip: string): Promise<Uint8Array> {
+  const url = clipUrl(clip);
+  let fileSize = 0;
+  const read = async (offset: number, length: number): Promise<Uint8Array> => {
+    const last = fileSize > 0 ? Math.min(offset + length, fileSize) - 1 : offset + length - 1;
+    const response = await fetch(url, {
+      headers: { Range: `bytes=${String(offset)}-${String(last)}` },
+    });
+    if (response.status !== 206)
+      throw new Error(`Range request for ${clip} failed (${String(response.status)})`);
+    const total = /\/(\d+)$/.exec(response.headers.get('content-range') ?? '')?.[1];
+    if (total !== undefined) fileSize = Number(total);
+    return new Uint8Array(await response.arrayBuffer());
+  };
+  await read(0, 8); // learns the file size
+  return readMoov(read, fileSize);
 }
 
 export function clipUrl(clip: string): string {

@@ -15,6 +15,7 @@ import {
 import {
   clipUrl,
   deleteFrameImage,
+  readClipMoov,
   listClips,
   loadLabels,
   saveFrameImage,
@@ -33,7 +34,7 @@ import {
   type ClipLabels,
   type LabelBox,
 } from './labels';
-import { FrameDurEstimator, stepTargets } from './frameStep';
+import { frameIndexAt, frameTimesFromMoov, seekTimeFor } from './mp4Index';
 import { fitView, pan, toVideo, zoomAt } from './viewTransform';
 import { formatTimeSec } from '../ui/format';
 
@@ -70,12 +71,23 @@ const ballColors: Record<BallId, string> = {
   unknown: '#ffffff',
 };
 
-/** Hidden <video>; frames are drawn on the canvas. In the DOM so Chrome keeps decoding it. */
+/**
+ * The <video> sits under the canvas (which paints over it), full size and visible to the
+ * compositor, so Chrome presents its frames and fires requestVideoFrameCallback.
+ */
 const video = document.createElement('video');
-video.className = 'offscreen-video';
+video.className = 'labeler-video';
 video.muted = true;
 video.preload = 'auto';
-document.body.append(video);
+el.stage.prepend(video);
+
+/**
+ * The clip's exact frame times from its MP4 index, and the offset from those to the times
+ * Chrome reports (players differ on whether a clip's first frame is at 0).
+ */
+const clipFrames = { timesSec: [] as number[], offsetSec: 0 };
+/** Reported and indexed frame times agree to well under this. */
+const frameMatchSec = 0.0005;
 
 type FrameStatus = 'none' | 'suggested' | 'draft' | 'accepted';
 
@@ -121,29 +133,18 @@ const state = {
 // --- frame timing -------------------------------------------------------------------------
 
 let frameWaiters: (() => void)[] = [];
-/** Frame callbacks so far: tells a callback for this seek from an older one. */
-let frameCount = 0;
-const frameDur = new FrameDurEstimator();
 
-let lastPresentedFrames = -1;
 const onVideoFrame: VideoFrameRequestCallback = (_now, meta) => {
-  const previousT = state.frameT;
   state.frameT = meta.mediaTime;
-  frameCount++;
   const waiters = frameWaiters;
   frameWaiters = [];
   for (const w of waiters) w();
   if (!video.paused) {
-    // Consecutive presented frames during playback (none skipped: presentedFrames + 1).
-    if (previousT !== null && meta.presentedFrames === lastPresentedFrames + 1) {
-      frameDur.add(meta.mediaTime - previousT);
-    }
     updateTimeUi();
     invalidate();
   } else {
     resyncIfStale();
   }
-  lastPresentedFrames = meta.presentedFrames;
   video.requestVideoFrameCallback(onVideoFrame);
 };
 
@@ -170,51 +171,48 @@ function nextFrame(timeoutMs: number): Promise<void> {
   });
 }
 
-/** Seeks so the frame shown is the one at or before tSec; resolves with its mediaTime. */
-async function showTime(tSec: number): Promise<number> {
-  const target = Math.min(Math.max(tSec, 0), Math.max(0, video.duration - 0.001));
-  const seeked = new Promise<void>((resolve) => {
-    video.addEventListener(
-      'seeked',
-      () => {
-        resolve();
-      },
-      { once: true },
+/** Waits until the presented frame is the one at expectSec (as Chrome reports it). */
+async function waitForFrame(expectSec: number, timeoutMs: number): Promise<boolean> {
+  const deadlineMs = performance.now() + timeoutMs;
+  const matches = (): boolean =>
+    state.frameT !== null && Math.abs(state.frameT - expectSec) < frameMatchSec;
+  while (!matches() && performance.now() < deadlineMs) {
+    await nextFrame(deadlineMs - performance.now());
+  }
+  return matches();
+}
+
+/** Index of the frame on screen in clipFrames.timesSec. */
+function currentFrameIndex(): number {
+  return frameIndexAt(clipFrames.timesSec, (state.frameT ?? 0) - clipFrames.offsetSec);
+}
+
+/**
+ * Shows frame `index` (clamped): seeks to the middle of its display interval and waits for
+ * exactly that frame, so no estimate of frame lengths is involved.
+ */
+async function showFrame(index: number): Promise<void> {
+  const times = clipFrames.timesSec;
+  const i = Math.min(Math.max(index, 0), times.length - 1);
+  const expectSec = (times[i] ?? 0) + clipFrames.offsetSec;
+  if (state.frameT !== null && Math.abs(state.frameT - expectSec) < frameMatchSec) return;
+  const indexDurationSec = video.duration - clipFrames.offsetSec;
+  video.currentTime = seekTimeFor(times, i, indexDurationSec) + clipFrames.offsetSec;
+  if (!(await waitForFrame(expectSec, 3000))) {
+    throw new Error(
+      `Expected frame ${String(i)} at ${expectSec.toFixed(4)} s, the video shows ${state.frameT?.toFixed(4) ?? 'nothing'}: the frame index doesn't match this clip`,
     );
-  });
-  const countAtSeek = frameCount;
-  video.currentTime = target;
-  await seeked;
-  // The seek's frame callback may come before or after `seeked`. One that came before counts
-  // only if it is plausibly this seek's frame (at or just before the target), not a leftover
-  // from playback; otherwise wait for the next callback. A seek within the frame already on
-  // screen presents nothing new: then the wait times out and the frame is unchanged. If a
-  // callback arrives later still, accept() notices the frame changed and refuses to save.
-  const t = state.frameT;
-  // The seek aims a quarter frame into the wanted frame, so its own frame is well under one
-  // frame duration before the target; anything further back is an older callback.
-  const nearSec = Math.max(1.5 * frameDur.durSec, 0.05);
-  const early =
-    frameCount > countAtSeek && t !== null && t <= target + 1e-4 && target - t < nearSec;
-  // A seek to the frame already shown presents nothing new; a new frame normally comes well
-  // within this (a later one is caught by resyncIfStale).
-  if (!early) await nextFrame(300);
-  return state.frameT ?? video.currentTime;
+  }
 }
 
 /** Shows the frame `frames` steps from the current one (negative: back). */
 async function step(frames: number): Promise<void> {
-  const from = state.frameT;
-  if (from === null) return;
-  let tSec = from;
-  for (const target of stepTargets(from, frames, frameDur.durSec, video.duration)) {
-    tSec = await showTime(target);
-    if (frameKey(tSec) !== frameKey(from)) break;
-  }
-  // One frame back is exact, so the gap is the previous frame's true length. One forward is
-  // the current frame's length when it landed on the next frame (else larger: the estimator
-  // takes the minimum, so it doesn't matter).
-  if (Math.abs(frames) === 1) frameDur.add(Math.abs(tSec - from));
+  await showFrame(currentFrameIndex() + frames);
+}
+
+/** Shows the frame displayed at tSec (a time as Chrome reports it). */
+async function showTime(tSec: number): Promise<void> {
+  await showFrame(frameIndexAt(clipFrames.timesSec, tSec - clipFrames.offsetSec));
 }
 
 /** Runs one navigation at a time; ignores input while one is running. */
@@ -408,7 +406,10 @@ async function openClip(clip: string): Promise<void> {
       );
     });
     video.src = clipUrl(clip);
-    await loaded;
+    const [moov] = await Promise.all([readClipMoov(clip), loaded]);
+    clipFrames.timesSec = frameTimesFromMoov(moov);
+    clipFrames.offsetSec = 0;
+    if (clipFrames.timesSec.length === 0) throw new Error(`${clip} has no video frames`);
     const saved = await loadLabels(clip);
     const { w, h } = videoSize();
     if (saved !== null && (saved.videoWidthPx !== w || saved.videoHeightPx !== h)) {
@@ -425,10 +426,22 @@ async function openClip(clip: string): Promise<void> {
     el.message.hidden = true;
     state.userZoomed = false;
     resizeCanvas();
-    frameDur.reset();
-    const firstT = await showTime(0);
-    // No frame callback at all (the seek showed nothing new): use the seek's time.
-    state.frameT ??= firstT;
+    // Calibrate: the first frame (shown on load, or after a seek to 0) gives the offset
+    // between the index and Chrome's times; then check it on the next frame.
+    // (frameT is set by the frame callback while we wait, so read it through a function.)
+    const presented = (): number | null => state.frameT;
+    if (presented() === null) await nextFrame(1000);
+    if (presented() === null) {
+      video.currentTime = 0;
+      await nextFrame(2000);
+    }
+    const firstT = presented();
+    if (firstT === null) throw new Error('The video shows no frame');
+    clipFrames.offsetSec = firstT - (clipFrames.timesSec[0] ?? 0);
+    if (clipFrames.timesSec.length > 1) {
+      await showFrame(1);
+      await showFrame(0);
+    }
     enterFrame();
     setSaveStatus(saved === null ? 'no labels yet' : 'loaded');
     updateProgress();
@@ -499,7 +512,7 @@ function updateProgress(): void {
       li.textContent = `${formatTimeSec(f.tSec)}  ${String(f.boxes.length)}`;
       if (frameKey(f.tSec) === currentKey) li.className = 'current';
       li.addEventListener('click', () => {
-        void navigate(() => showTime(f.tSec + 0.25 * frameDur.durSec));
+        void navigate(() => showTime(f.tSec));
       });
       return li;
     }),

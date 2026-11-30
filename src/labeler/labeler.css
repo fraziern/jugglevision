@@ -93,10 +93,12 @@
   background: #1d5b2a;
 }
 
-.offscreen-video {
+/* Under the canvas, which paints over it; kept visible so Chrome presents its frames. */
+.labeler-video {
   position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
   pointer-events: none;
 }
