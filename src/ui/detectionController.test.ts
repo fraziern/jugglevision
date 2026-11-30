@@ -215,12 +215,20 @@ describe('DetectionController', () => {
     detector.inits[0]?.reject(new Error('Model not found'));
     await configuring;
     expect(modelSelect.value).toBe('off');
+    expect(detector.disposed).toBeGreaterThan(0);
     expect(controller.hudLines()[0]?.[1]).toMatch(/Model not found.*choose a model to retry/);
+    // Choosing the model again is a real change and starts a new init.
+    modelSelect.value = 'yolo26n-320';
+    modelSelect.dispatchEvent(new Event('change'));
+    expect(detector.inits).toHaveLength(2);
+    detector.inits[1]?.resolve(readyInfo);
+    await flush();
+    expect(controller.isReady).toBe(true);
   });
 
   it('a failure while a paused frame waits does not detect it afterwards', async () => {
     const { controller, detector, video } = await readyController();
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     Object.defineProperty(video, 'paused', { value: true });
     controller.detectFrame(video, 1);
     await flush();
@@ -228,6 +236,9 @@ describe('DetectionController', () => {
     detector.detects[0]?.done.reject(new Error('device lost'));
     await flush();
     expect(detector.detects).toHaveLength(1);
+    expect(controller.isReady).toBe(false);
+    expect(controller.hudLines()[0]?.[1]).toMatch(/device lost/);
+    expect(errorSpy).toHaveBeenCalled();
   });
 
   it('reports status changes (loading, ready) so the HUD and a paused frame can react', async () => {
