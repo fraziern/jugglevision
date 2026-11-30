@@ -8,7 +8,7 @@ trained on private footage (SPEC D12):
     fixtures-private/runs/<name>/          Ultralytics run: weights/best.pt, plots, results.csv
     fixtures-private/models/ball-<S>.onnx  latest model, input S x S, output [1, 300, 6]
 
-Ultralytics runs offline (YOLO_OFFLINE=1): no usage analytics and no downloads, so the
+Ultralytics runs offline (YOLO_OFFLINE=1): no usage analytics and no weight downloads, so the
 base weights must already be in training/weights/ (export.py fetches them).
 
     python training/build_dataset.py --val A2
@@ -115,12 +115,14 @@ def main() -> int:
     run_dir = best.parent.parent
     print(f"run: {run_dir}")
 
-    trained = YOLO(str(best))
-    metrics = trained.val(data=str(data), imgsz=args.imgsz, device=args.device, plots=False, verbose=False)
-    box = metrics.box
+    # The trainer's final eval already validated best.pt; reuse it rather than validate again
+    # (a separate val() would also write its own run outside fixtures-private/).
+    box = model.trainer.validator.metrics.box
     print(
-        f"val: precision {box.mp:.3f}  recall {box.mr:.3f}  mAP50 {box.map50:.3f}  mAP50-95 {box.map:.3f}"
+        f"val (best.pt): precision {box.mp:.3f}  recall {box.mr:.3f}  mAP50 {box.map50:.3f}  mAP50-95 {box.map:.3f}"
     )
+
+    trained = YOLO(str(best))
 
     target = export_onnx(
         trained, args.imgsz, args.opset, end2end=args.base.startswith("yolo26"), target=FIXTURES / "models" / f"ball-{args.imgsz}.onnx"

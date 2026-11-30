@@ -57,7 +57,7 @@ This writes `fixtures-private/datasets/ball/` (`images/`, `labels/`, `data.yaml`
 
 `train.py` fine-tunes the COCO-pretrained YOLO26n into a single `ball` class, prints the val split's precision, recall and mAP, and exports the best weights to `fixtures-private/models/ball-416.onnx` (same input and `[1, 300, 6]` output as `yolo26n-416.onnx`, class 0 = ball). The run itself (`best.pt`, plots, `results.csv`) is in `fixtures-private/runs/<name>/`. Both stay in `fixtures-private/` because the weights are trained on private footage; publishing them is step 4.4.
 
-Ultralytics runs with `YOLO_OFFLINE=1`, so it sends no usage analytics and downloads nothing; run `export.py` once first so `training/weights/yolo26n.pt` exists. If the val split is empty, it validates on the training frames and warns that the metrics overstate the model: fine for a first trial, not for 4.3's result. On a CPU (Ryzen 9 5900HS) an epoch takes about 0.25 s per training frame at 416.
+Ultralytics runs with `YOLO_OFFLINE=1`, so it sends no usage analytics and downloads no weights (Ultralytics still fetches its plot font, Arial.ttf, once into its settings folder if it's missing; no frames are sent); run `export.py` once first so `training/weights/yolo26n.pt` exists. If the val split is empty, it validates on the training frames and warns that the metrics overstate the model: fine for a first trial, not for 4.3's result. On a CPU (Ryzen 9 5900HS) an epoch takes about 0.25 s per training frame at 416.
 
 Options: `--epochs`, `--patience`, `--imgsz` (train and export size), `--batch`, `--device` (`cpu`, `0`), `--name` (run folder), `--base` (another `.pt` in `training/weights/`).
 
