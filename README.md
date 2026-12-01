@@ -10,7 +10,7 @@ A browser app that watches you juggle LED balls through a webcam, tracks every b
 | M1 Detection                                  | in progress: 1.1 export ✓, 1.2 pre/post-processing ✓, 1.3 detector in the app ✓; 1.4–1.5 after M4 |
 | M2 Tracking                                   | not started                                                                                       |
 | M3 Targets & hits (MVP)                       | not started                                                                                       |
-| M4 Fine-tuning (moved ahead of 1.4)           | in progress: 4.1 ball labeler ✓, 4.2 labeling ✓, 4.3 fine-tune ✓; 4.4 ship the model next         |
+| M4 Fine-tuning (moved ahead of 1.4)           | in progress: 4.1 ball labeler ✓, 4.2 labeling ✓, 4.3 fine-tune ✓; 4.4 ship the model in progress  |
 | M5 Practice stats & drills                    | not started                                                                                       |
 
 ## What works now
