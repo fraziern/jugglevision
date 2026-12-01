@@ -12,7 +12,7 @@ fixtures-private/ because the weights are trained on private footage (SPEC D12):
 Ultralytics runs offline (YOLO_OFFLINE=1): no usage analytics and no weight downloads, so the
 base weights must already be in training/weights/ (export.py fetches them).
 
-    python training/build_dataset.py --val A2 --exclude _G1_ --exclude _G2_ --exclude _G3_
+    python training/build_dataset.py --val A2 --exclude _G1_ --exclude _G2_ --exclude _G3_ --exclude _H1_lights-dim_02
     python training/train.py                     # 100 epochs at 416
     python training/train.py --epochs 30 --name quick
 """

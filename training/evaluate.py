@@ -21,8 +21,8 @@ from pathlib import Path
 
 os.environ["YOLO_OFFLINE"] = "1"  # before ultralytics is imported: no analytics, no downloads
 
-REPO = Path(__file__).resolve().parent
-sys.path.append(str(REPO / "experiments"))
+TRAINING = Path(__file__).resolve().parent
+sys.path.append(str(TRAINING / "experiments"))
 import detector_inputs as di  # noqa: E402  (same scoring as the detector-input experiment)
 
 COCO_SPORTS_BALL = 32
@@ -36,6 +36,11 @@ class SportsBallOnly:
 
     def predict(self, *args, **kwargs):
         return self.model.predict(*args, classes=[COCO_SPORTS_BALL], **kwargs)
+
+
+def is_coco(names: dict[int, str]) -> bool:
+    """A COCO-pretrained model (class 32 is 'sports ball'), not one of our ball models."""
+    return names.get(COCO_SPORTS_BALL) == "sports ball"
 
 
 def pair(text: str) -> tuple[str, str]:
@@ -59,8 +64,8 @@ def main() -> int:
     models = {}
     for name, path in args.model:
         model = YOLO(str(Path(path).resolve()))
-        # Our ball models name colors; a COCO model has 80 classes and is held to 'sports ball'.
-        models[name] = SportsBallOnly(model) if len(model.names) == 80 else model
+        # Our ball models name colors; a COCO model is held to 'sports ball'.
+        models[name] = SportsBallOnly(model) if is_coco(model.names) else model
 
     results: dict[str, dict] = {}
     for clip_name, sub in args.clip:
@@ -71,15 +76,19 @@ def main() -> int:
         balls = sum(len(s["truth"]) for s in samples)
         for model_name, model in models.items():
             r = di.evaluate(model, samples, args.imgsz, args.device)
+            if isinstance(model, SportsBallOnly):
+                r["color_acc"] = None  # its class ids aren't colors
             results[f"{clip_name} | {model_name}"] = {"frames": len(samples), "balls": balls, **r}
+            color = "–" if r["color_acc"] is None else f"{r['color_acc']:.3f}"
             print(
                 f"{clip_name:14} {len(samples):3} frames {balls:3} balls | {model_name:24} "
                 f"recall {r['recall']:.3f}  precision {r['precision']:.3f}  "
                 f"(tp {r['tp']}, fp {r['fp']}, fn {r['fn']})  center {r['center_err_px']:.1f} px  "
-                f"color {r['color_acc']:.3f}",
+                f"color {color}",
                 flush=True,
             )
     out = di.FIXTURES / "runs" / f"eval-{args.name}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(results, indent=1), encoding="utf-8")
     print(f"wrote {out}")
     return 0

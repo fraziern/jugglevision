@@ -60,7 +60,7 @@ Smoke-test results on Ultralytics' `bus.jpg` (score ≥ 0.25): every model finds
 Ball labels come from the dev-only labeler: run `npm run dev` and open `/labeler.html`. Accepted frames are saved in `fixtures-private/labels/` (one JSON per clip plus the frame JPEGs). Build the YOLO dataset from them:
 
 ```bash
-<python> training/build_dataset.py --val A2 --exclude _G1_ --exclude _G2_ --exclude _G3_ --preview 12
+<python> training/build_dataset.py --val A2 --exclude _G1_ --exclude _G2_ --exclude _G3_ --exclude _H1_lights-dim_02 --preview 12
 ```
 
 This writes `fixtures-private/datasets/ball/` (`images/`, `labels/`, `data.yaml`; classes below). Clips whose name contains a `--val` substring form the validation split, so neighboring frames never land on both sides. Clips matching an `--exclude` substring go in neither split: the test-only clips (G1–G3; G4 is for training) must not train the model, and putting them in `--val` would still let them pick its checkpoint. Substrings match anywhere in the clip file name, case-sensitive: `_G` would catch every G shot, G4 included, hence one `--exclude` per test clip; a clip matching both `--val` and `--exclude` is an error. `experiments/detector_inputs.py` takes the same `--exclude` and shares the rule (`split_of`/`check_split`, tested by `python -m pytest training`); an `--exclude` that matches no clip prints a note, so a typo doesn't quietly train on test clips. `--preview N` saves N images with the boxes drawn, to check they sit on the balls. All of it stays in `fixtures-private/` (gitignored, SPEC D12).
@@ -68,7 +68,7 @@ This writes `fixtures-private/datasets/ball/` (`images/`, `labels/`, `data.yaml`
 ## Fine-tune (SPEC step 4.3)
 
 ```bash
-<python> training/build_dataset.py --val A2 --exclude _G1_ --exclude _G2_ --exclude _G3_
+<python> training/build_dataset.py --val A2 --exclude _G1_ --exclude _G2_ --exclude _G3_ --exclude _H1_lights-dim_02
 <python> training/train.py                 # YOLO26n, 100 epochs at 416 (stops early after 30 without improvement)
 ```
 
@@ -81,10 +81,10 @@ Options: `--epochs`, `--patience`, `--imgsz` (train and export size), `--batch`,
 ### Evaluate (SPEC step 4.3)
 
 ```bash
-<python> training/evaluate.py --name 4.3   --clip A2=_A2_ --clip G1-farther=_G1_lights-on_01 --clip G1-closer=_G1_lights-on_02 --clip G2=_G2_ --clip G3=_G3_   --model pretrained=training/weights/yolo26n.pt   --model ball=fixtures-private/runs/ball-color-h1-g4/weights/best.pt
+<python> training/evaluate.py --name 4.3   --clip A2=_A2_ --clip G1-farther=_G1_lights-on_01 --clip G1-closer=_G1_lights-on_02 --clip G2=_G2_ --clip G3=_G3_   --model pretrained=training/weights/yolo26n.pt   --model a-e=fixtures-private/runs/ball-color/weights/best.pt   --model h1=fixtures-private/runs/ball-color-h1/weights/best.pt   --model h1-g4=fixtures-private/runs/ball-color-h1-g4/weights/best.pt
 ```
 
-Scores each model on every labeled frame of each clip (score ≥ 0.25, IoU ≥ 0.5, one box per ball whatever its class; the same scoring as `experiments/detector_inputs.py`) and writes `fixtures-private/runs/eval-<name>.json`. A COCO-pretrained model is held to its `sports ball` class.
+Scores each model on every labeled frame of each clip (score ≥ 0.25, IoU ≥ 0.5, one box per ball whatever its class; the same scoring as `experiments/detector_inputs.py`) and writes `fixtures-private/runs/eval-<name>.json`; the table below is `eval-4.3.json` from this command (runs `ball-color`, `ball-color-h1`, `ball-color-h1-g4`). A COCO-pretrained model is held to its `sports ball` class.
 
 **Results (2026-12-01).** Recall / precision, at 416. A2 is the val clip; G1–G3 are test-only (never trained on or used to pick a checkpoint), filmed on the Insta360 Link in another room, while training was the phone in the A–E room plus H1 and G4 below.
 
@@ -96,7 +96,7 @@ Scores each model on every labeled frame of each clip (score ≥ 0.25, IoU ≥ 0
 | G2 tilted up, onewheel wall (99) | 0.000 / –          | 1.000 / 0.971         | 1.000 / 1.000                | **1.000 / 1.000**                     |
 | G3 bookshelf wall (93)           | 0.000 / –          | 0.925 / 0.915         | 0.269 / 0.862                | **1.000 / 0.939**                     |
 
-The last model (`runs/ball-color-h1-g4`) is the one to ship (4.4); it names the color right for 100% of the balls it finds on every clip, and its center error is 1.7–3.3 px. **Lesson:** empty frames must come from a place that also has ball frames in training. H1 alone (all empty, all at the bookshelf wall) taught the model that wall means no balls, and G3 at the same wall fell to 27% recall; adding G4 (balls, same wall, with backlights left unboxed) fixed it. A second empty clip at the onewheel wall (`H1_lights-dim_02`) is labeled but kept out of training until that wall has ball frames in training too.
+The last model (`runs/ball-color-h1-g4`) is the one to ship (4.4); it names the color right for 100% of the balls it finds on every clip, and its median center error is 1.6–3.3 px. **Lesson:** empty frames must come from a place that also has ball frames in training. H1 alone (all empty, all at the bookshelf wall) taught the model that wall means no balls, and G3 at the same wall fell to 27% recall; adding G4 (balls, same wall, with backlights left unboxed) fixed it. A second empty clip at the onewheel wall (`H1_lights-dim_02`) is labeled but kept out of training (`--exclude _H1_lights-dim_02` in the commands above) until that wall has ball frames in training too.
 
 ## Licenses
 

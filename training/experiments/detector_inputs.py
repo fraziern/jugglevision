@@ -28,7 +28,7 @@ centered scores most, since their val split is the centered, label-placed crop.
 Everything stays in fixtures-private/ (SPEC D12): datasets/exp-<variant>/ and
 runs/exp-<variant>/. No ONNX export, so fixtures-private/models/ is never touched.
 
-    python training/experiments/detector_inputs.py --val A2 --exclude _G1_ --exclude _G2_ --exclude _G3_
+    python training/experiments/detector_inputs.py --val A2 --exclude _G1_ --exclude _G2_ --exclude _G3_ --exclude _H1_lights-dim_02
     python training/experiments/detector_inputs.py --val A2 --only crop-416 --epochs 50
     python training/experiments/detector_inputs.py --val A2 --eval-only   # rescore saved runs
 """
