@@ -51,7 +51,7 @@ The hashed files in `dist/assets/` can be cached forever. Serve `index.html` wit
 1. Open the site over HTTPS in desktop Chrome or Edge.
 2. Choose _Camera_ in the Source menu and allow access. A live picture and HUD fps should appear.
 3. Open a local clip. It plays from your disk and nothing is uploaded; the browser's Network tab should show no requests carrying video.
-4. Open a juggling clip: green boxes appear on the balls and the HUD's `detector` line shows `webgpu · <model>`. Choose _WASM_ in the Backend menu: boxes still appear (slower). DevTools → Network should show only same-origin requests (page, worker, `.wasm`, `.onnx`).
+4. Open a juggling clip: green boxes appear on the balls and the HUD's `detector` line shows `webgpu · <model>`. On a laptop with two GPUs, check the HUD names the discrete one: Chrome on Windows ignores the page's high-performance request, so players may need to set their browser to _High performance_ in Windows Settings → System → Display → Graphics (worth saying on the site). Choose _WASM_ in the Backend menu: boxes still appear (slower). DevTools → Network should show only same-origin requests (page, worker, `.wasm`, `.onnx`).
 
 ## 4. AGPL-3.0 obligations
 
