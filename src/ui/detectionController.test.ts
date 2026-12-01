@@ -185,10 +185,17 @@ describe('DetectionController', () => {
 
   it('the class menu filters a COCO model but not the ball model (every class is a ball)', async () => {
     const { detector, modelSelect, classSelect } = await readyController();
-    const classIdsFor = (model: string, classes: string): unknown => {
+    const classIdsFor = (
+      model: string,
+      classes: string,
+    ): DetectorConfig['classIds'] | undefined => {
+      const before = detector.configs.length;
       modelSelect.value = model;
       classSelect.value = classes;
       modelSelect.dispatchEvent(new Event('change'));
+      // A fresh config for the model just chosen, not one left over from the last change.
+      expect(detector.configs).toHaveLength(before + 1);
+      expect(detector.configs.at(-1)?.modelUrl).toMatch(new RegExp(`/${model}\\.onnx$`));
       return detector.configs.at(-1)?.classIds;
     };
     expect(classIdsFor('yolo26n-320', 'balls')).toEqual([32]);
