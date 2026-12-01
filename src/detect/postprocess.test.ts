@@ -51,6 +51,23 @@ describe('postprocess', () => {
     ]);
   });
 
+  it('end-to-end layout: mergeAcrossClasses keeps one box per ball whatever its color', () => {
+    // The same ball named red (0.8) and unknown (0.5), plus a separate blue ball.
+    const data = new Float32Array([
+      95, 95, 105, 105, 0.8, 0, 96, 95, 106, 105, 0.5, 3, 195, 145, 205, 155, 0.7, 2,
+    ]);
+    const all = { ...defaultPostprocess };
+    expect(postprocess(data, [1, 3, 6], lb, 1920, 1080, all)).toHaveLength(3);
+    const merged = postprocess(data, [1, 3, 6], lb, 1920, 1080, {
+      ...all,
+      mergeAcrossClasses: true,
+    });
+    expect(merged.map((d) => [d.classId, d.score.toFixed(1)])).toEqual([
+      [0, '0.8'],
+      [2, '0.7'],
+    ]);
+  });
+
   it('caps the output after dropping padding-only boxes', () => {
     const { data, dims } = raw([
       [160, 30, 10, 10, cocoClass.sportsBall, 0.95], // padding only: dropped

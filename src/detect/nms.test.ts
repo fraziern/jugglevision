@@ -66,3 +66,11 @@ describe('nms', () => {
     expect(input).toEqual(copy);
   });
 });
+
+describe('nms across classes', () => {
+  it('suppresses an overlapping box of another class only when asked', () => {
+    const dets = [det(0, 0, 10, 10, 0.9, 0), det(1, 0, 11, 10, 0.6, 3), det(50, 0, 60, 10, 0.5, 0)];
+    expect(nms(dets, 0.5)).toHaveLength(3);
+    expect(nms(dets, 0.5, Number.POSITIVE_INFINITY, true).map((d) => d.score)).toEqual([0.9, 0.5]);
+  });
+});

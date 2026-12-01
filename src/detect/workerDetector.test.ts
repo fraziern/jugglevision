@@ -34,6 +34,7 @@ const config: DetectorConfig = {
   inputSizePx: 320,
   backend: 'webgpu',
   classIds: [32],
+  mergeAcrossClasses: false,
 };
 
 function fakeBitmap(): ImageBitmap {
@@ -47,7 +48,7 @@ async function readyDetector(): Promise<{ detector: WorkerDetector; worker: Fake
   worker.reply({
     type: 'ready',
     id: worker.lastId(),
-    ready: { backend: 'webgpu', fallbackReason: null, initMs: 5 },
+    ready: { backend: 'webgpu', fallbackReason: null, gpu: null, initMs: 5 },
   });
   await pending;
   return { detector, worker };
@@ -112,13 +113,13 @@ describe('WorkerDetector', () => {
     workers[0]?.reply({
       type: 'ready',
       id: 1,
-      ready: { backend: 'webgpu', fallbackReason: null, initMs: 0 },
+      ready: { backend: 'webgpu', fallbackReason: null, gpu: null, initMs: 0 },
     });
     const w2 = workers[1];
     w2?.reply({
       type: 'ready',
       id: w2.lastId(),
-      ready: { backend: 'wasm', fallbackReason: null, initMs: 0 },
+      ready: { backend: 'wasm', fallbackReason: null, gpu: null, initMs: 0 },
     });
     await expect(second).resolves.toMatchObject({ backend: 'wasm' });
   });

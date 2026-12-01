@@ -4,9 +4,14 @@ import { nms } from './nms';
 import type { Box, Detection } from './types';
 
 export interface PostprocessOptions extends DecodeOptions {
-  /** NMS overlap threshold; only used for the raw layout (end-to-end has NMS built in). */
+  /** NMS overlap threshold: the raw layout, and mergeAcrossClasses for either layout. */
   iouThreshold: number;
   maxDetections: number;
+  /**
+   * Also merge overlapping boxes of different classes, keeping the best. For ball-color
+   * models: one ball named two colors is still one ball (end-to-end NMS is per class).
+   */
+  mergeAcrossClasses?: boolean;
 }
 
 /** Ultralytics' predict defaults; set classIds per use (e.g. sports ball only). */
@@ -52,6 +57,9 @@ export function postprocess(
     const box = clampBox(inputToSource(det.box, lb), sourceWidthPx, sourceHeightPx);
     if (box.x2 > box.x1 && box.y2 > box.y1) inFrame.push({ ...det, box });
   }
-  if (raw) return nms(inFrame, opts.iouThreshold, opts.maxDetections); // sorted by score
+  const acrossClasses = opts.mergeAcrossClasses === true;
+  if (raw || acrossClasses) {
+    return nms(inFrame, opts.iouThreshold, opts.maxDetections, acrossClasses); // by score
+  }
   return inFrame.sort((a, b) => b.score - a.score).slice(0, opts.maxDetections);
 }

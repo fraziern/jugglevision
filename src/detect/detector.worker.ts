@@ -17,6 +17,42 @@ ort.env.wasm.wasmPaths = { wasm: ortWasmUrl };
 // Multithreaded WASM needs cross-origin isolation (COOP/COEP headers); without it, use one
 // thread rather than letting ORT warn and fall back on its own.
 if (!crossOriginIsolated) ort.env.wasm.numThreads = 1;
+/**
+ * Hands ORT a device on the high-performance GPU: laptops with two GPUs otherwise often get
+ * the integrated one. Requests everything the adapter supports, as ORT itself would need.
+ * Only possible before this worker's first WebGPU session; on failure ORT picks its own.
+ */
+let webgpuDeviceChosen = false;
+async function chooseWebgpuDevice(): Promise<void> {
+  if (webgpuDeviceChosen) return;
+  webgpuDeviceChosen = true;
+  try {
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+    if (adapter === null) return;
+    const requiredLimits: Record<string, number> = {};
+    for (const key in adapter.limits) {
+      const value: unknown = adapter.limits[key as keyof GPUSupportedLimits];
+      if (typeof value === 'number') requiredLimits[key] = value;
+    }
+    ort.env.webgpu.device = await adapter.requestDevice({
+      requiredFeatures: [...adapter.features] as GPUFeatureName[],
+      requiredLimits,
+    });
+  } catch (err) {
+    console.warn('High-performance WebGPU device unavailable; ORT picks the GPU', err);
+  }
+}
+
+/** "vendor architecture" of the GPU behind ORT's WebGPU device, if the browser says. */
+async function gpuName(): Promise<string | null> {
+  try {
+    const info = (await ort.env.webgpu.device).adapterInfo;
+    const name = [info.vendor, info.architecture].filter((s) => s !== '').join(' ');
+    return name !== '' ? name : info.description !== '' ? info.description : null;
+  } catch {
+    return null;
+  }
+}
 
 interface State {
   session: ort.InferenceSession;
@@ -38,11 +74,16 @@ async function init(config: DetectorConfig): Promise<FromWorker> {
   await state?.session.release();
   state = null;
   const model = await loadModel(config.modelUrl);
-  const created = await createWithFallback(config.backend, 'gpu' in navigator, (backend: Backend) =>
-    ort.InferenceSession.create(model, {
-      executionProviders: [backend],
-      graphOptimizationLevel: 'all',
-    }),
+  const created = await createWithFallback(
+    config.backend,
+    'gpu' in navigator,
+    async (backend: Backend) => {
+      if (backend === 'webgpu') await chooseWebgpuDevice();
+      return ort.InferenceSession.create(model, {
+        executionProviders: [backend],
+        graphOptimizationLevel: 'all',
+      });
+    },
   );
   const size = config.inputSizePx;
   const canvas = new OffscreenCanvas(size, size);
@@ -62,6 +103,7 @@ async function init(config: DetectorConfig): Promise<FromWorker> {
     ready: {
       backend: created.backend,
       fallbackReason: created.fallbackReason,
+      gpu: created.backend === 'webgpu' ? await gpuName() : null,
       initMs: performance.now() - startMs,
     },
   };
@@ -99,9 +141,11 @@ async function detect(msg: Extract<ToWorker, { type: 'detect' }>): Promise<FromW
       lb,
       msg.sourceWidthPx,
       msg.sourceHeightPx,
-      state.classIds === undefined
-        ? defaultPostprocess
-        : { ...defaultPostprocess, classIds: state.classIds },
+      {
+        ...defaultPostprocess,
+        ...(state.classIds === undefined ? {} : { classIds: state.classIds }),
+        mergeAcrossClasses: config.mergeAcrossClasses,
+      },
     );
     const t3 = performance.now();
     return {

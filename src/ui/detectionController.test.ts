@@ -50,7 +50,7 @@ class FakeDetector implements Detector {
   }
 }
 
-const readyInfo: DetectorReady = { backend: 'webgpu', fallbackReason: null, initMs: 1 };
+const readyInfo: DetectorReady = { backend: 'webgpu', fallbackReason: null, gpu: null, initMs: 1 };
 const result = (t: number, n = 3): DetectionResult => ({
   mediaTimeSec: t,
   detections: Array.from({ length: n }, () => ({
@@ -162,6 +162,7 @@ describe('DetectionController', () => {
       modelUrl: '/fixtures-private/models/ball-416.onnx',
       inputSizePx: 416,
       classIds: null,
+      mergeAcrossClasses: true,
     });
     detector.inits[1]?.resolve(readyInfo);
     await flush();
@@ -212,6 +213,15 @@ describe('DetectionController', () => {
     await configuring;
     expect(controller.isReady).toBe(true);
     expect(controller.hudLines()[0]).toEqual(['detector', 'webgpu · yolo26n-320']);
+  });
+
+  it('shows the GPU WebGPU runs on, and merges across classes only for the ball model', async () => {
+    const { controller, detector } = setup();
+    const configuring = controller.configure();
+    expect(detector.configs[0]?.mergeAcrossClasses).toBe(false);
+    detector.inits[0]?.resolve({ ...readyInfo, gpu: 'nvidia ampere' });
+    await configuring;
+    expect(controller.hudLines()[0]).toEqual(['detector', 'webgpu (nvidia ampere) · yolo26n-320']);
   });
 
   it('keeps one detection in flight even across seeks, and drops pre-seek results', async () => {

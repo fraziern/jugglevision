@@ -335,6 +335,7 @@ async function initModel(): Promise<void> {
       inputSizePx: suggestModel.inputSizePx,
       backend: 'webgpu',
       classIds: names === null ? null : names.map((_, i) => i),
+      mergeAcrossClasses: false, // unchanged: mergeDetections sorts out colors per box
     });
     modelReady = true;
     const kind =

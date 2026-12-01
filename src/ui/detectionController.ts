@@ -112,10 +112,11 @@ export class DetectionController {
         inputSizePx: this.model.inputSizePx,
         backend,
         classIds: this.el.classSelect.value === 'all' ? null : ballClassIds(this.model),
+        mergeAcrossClasses: this.model.classes === 'ballColors',
       });
       if (gen !== this.configGen) return;
       this.ready = ready;
-      let status = `${ready.backend} · ${this.model.id}`;
+      let status = `${ready.backend}${ready.gpu === null ? '' : ` (${ready.gpu})`} · ${this.model.id}`;
       if (ready.fallbackReason !== null) {
         status += ' (fallback)';
         console.warn(`Detector fell back to WASM: ${ready.fallbackReason}`);

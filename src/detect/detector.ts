@@ -11,6 +11,8 @@ export interface DetectorConfig {
   backend: Backend;
   /** COCO classes to keep, e.g. [32] for sports ball; null keeps every class (debug). */
   classIds: readonly number[] | null;
+  /** Merge overlapping boxes across classes (ball-color models: one box per ball). */
+  mergeAcrossClasses: boolean;
 }
 
 export interface DetectorReady {
@@ -18,6 +20,8 @@ export interface DetectorReady {
   backend: Backend;
   /** Why WebGPU wasn't used, when it was requested but fell back. */
   fallbackReason: string | null;
+  /** The GPU WebGPU runs on (e.g. "nvidia ampere"), when the browser reports it. */
+  gpu: string | null;
   initMs: number;
 }
 

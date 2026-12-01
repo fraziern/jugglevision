@@ -15,20 +15,22 @@ export function iou(a: Box, b: Box): number {
 }
 
 /**
- * Greedy non-maximum suppression, per class: keeps the best-scoring box and drops others
- * of the same class overlapping a kept box by more than iouThreshold. Sorted by score.
+ * Greedy non-maximum suppression: keeps the best-scoring box and drops others overlapping a
+ * kept box by more than iouThreshold, per class or (acrossClasses) whatever their class.
+ * Sorted by score.
  */
 export function nms(
   detections: readonly Detection[],
   iouThreshold: number,
   maxOut = Number.POSITIVE_INFINITY,
+  acrossClasses = false,
 ): Detection[] {
   const sorted = [...detections].sort((a, b) => b.score - a.score);
   const kept: Detection[] = [];
   for (const det of sorted) {
     if (kept.length >= maxOut) break;
     const suppressed = kept.some(
-      (k) => k.classId === det.classId && iou(k.box, det.box) > iouThreshold,
+      (k) => (acrossClasses || k.classId === det.classId) && iou(k.box, det.box) > iouThreshold,
     );
     if (!suppressed) kept.push(det);
   }
