@@ -54,7 +54,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--clip", type=pair, action="append", required=True, help="name=clip-name substring")
     parser.add_argument("--model", type=pair, action="append", required=True, help="name=path to a .pt")
-    parser.add_argument("--imgsz", type=int, default=416)
+    parser.add_argument(
+        "--imgsz", type=int, default=416, help="input size for every --model; score models trained at other sizes in separate runs"
+    )
     parser.add_argument("--device", default=None)
     parser.add_argument("--name", default="latest", help="output: fixtures-private/runs/eval-<name>.json")
     args = parser.parse_args()

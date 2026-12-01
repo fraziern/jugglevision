@@ -76,6 +76,8 @@ This writes `fixtures-private/datasets/ball/` (`images/`, `labels/`, `data.yaml`
 
 Ultralytics runs with `YOLO_OFFLINE=1`, so it sends no usage analytics and downloads no weights (Ultralytics still fetches its plot font, Arial.ttf, once into its settings folder if it's missing; no frames are sent); run `export.py` once first so `training/weights/yolo26n.pt` exists. If the val split is empty, it validates on the training frames and warns that the metrics overstate the model: fine for a first trial, not for 4.3's result. On a CPU (Ryzen 9 5900HS) an epoch takes about 0.13 s per training frame at 416 (109 frames: ~14 s per epoch, 24 min for 100 epochs); on a laptop RTX 3070, also at 416 with 109 frames, an epoch takes ~3 s after ~15 s of startup (about 5 min for 100 epochs).
 
+`evaluate.py` runs every `--model` at its one `--imgsz` (default 416), so score a model trained at another size in its own run, e.g. `--imgsz 320 --model ball-320=fixtures-private/runs/ball-color-h1-g4-320/weights/best.pt`.
+
 Options: `--epochs`, `--patience`, `--imgsz` (train and export size), `--batch`, `--device` (`cpu`, `0`), `--name` (run folder), `--base` (another `.pt` in `training/weights/`).
 
 ### Evaluate (SPEC step 4.3)

@@ -115,6 +115,27 @@ Each step is small, self-contained, and ends with a **Done when** check that can
   *Verified (2026-11-30):* with *Classes: All (debug)* the in-browser pipeline draws boxes on the person (and other objects) on WebGPU and WASM. Done; ball detection itself moves to M4.
   *Finding (2026-11-30):* the COCO-pretrained models do not detect the lit LED balls as `sports ball`. On fixture A1 the best ball score over sampled frames is ≤ 0.08 at 320/416 (the threshold is 0.25), while `person` scores 0.8–0.9. Crops around the pattern only reach 0.2–0.44 sporadically. The pipeline is checked with a *Classes: All (debug)* option that draws every class (non-balls in amber). Ball detection needs fine-tuning or a color-based detector; see the plan decision after 1.3.
 - **1.4 Benchmark mode.** A dev page runs every model × resolution × backend over one clip and reports mean/p95 ms and detections per frame. Record the baseline GPU model and the results in SPEC.md.
+
+  *Done (2026-12-01):* `benchmark.html` (dev only; `src/benchmark/`). Baseline PC: **NVIDIA GeForce RTX 3070 Laptop GPU** (8 GB, WebGPU adapter `nvidia ampere`) via `npm run open:gpu`; WASM on the same laptop's CPU. Clip `20261201_G3_lights-on_01.mp4`, 100 frames sampled after the first 5 s, 5 warm-up frames, one detection in flight:
+
+  | Model | Backend | Init ms | Model ms (mean / p95) | Round trip ms (mean / p95) | Detections/s | Balls/frame |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | yolo26n-320 | webgpu | 742 | 24.8 / 29.2 | 27.7 / 32.0 | 36 | 0.00 |
+  | yolo26n-416 | webgpu | 841 | 24.7 / 28.6 | 28.1 / 32.2 | 35 | 0.03 |
+  | yolo11n-320 | webgpu | 751 | 14.1 / 16.7 | 17.7 / 21.0 | 56 | 0.05 |
+  | yolo11n-416 | webgpu | 830 | 16.6 / 21.1 | 21.3 / 26.6 | 46 | 0.13 |
+  | ball-416 | webgpu | 796 | 22.8 / 26.5 | 26.6 / 30.7 | 37 | 2.79 |
+  | ball-320 | webgpu | 874 | 23.8 / 28.3 | 27.0 / 31.9 | 36 | 2.88 |
+  | yolo26n-320 | wasm | 559 | 86.9 / 99.5 | 91.7 / 105.5 | 10 | 0.00 |
+  | yolo26n-416 | wasm | 499 | 134.3 / 144.9 | 140.0 / 154.2 | 7 | 0.03 |
+  | yolo11n-320 | wasm | 364 | 89.8 / 93.3 | 94.2 / 99.0 | 10 | 0.05 |
+  | yolo11n-416 | wasm | 344 | 149.7 / 155.5 | 155.2 / 161.5 | 6 | 0.13 |
+  | ball-416 | wasm | 370 | 126.4 / 129.6 | 131.1 / 134.8 | 7 | 2.79 |
+  | ball-320 | wasm | 384 | 75.8 / 78.0 | 79.8 / 83.1 | 12 | 2.88 |
+
+  `ball-320` is `runs/ball-color-h1-g4-320` (same dataset as `ball-416`, `train.py --imgsz 320`). Accuracy at each model's own input (`evaluate.py`, recall / precision): A2 0.907 / 0.990 (416) vs 0.917 / 0.990 (320); G1 farther 1.000 / 1.000 vs 1.000 / 0.991; G1 closer 0.972 / 0.933 vs 0.944 / 0.958; G2 1.000 / 1.000 both; G3 1.000 / 0.939 vs 1.000 / 0.969; color 1.000 vs 0.970–1.000.
+
+  Findings: (1) On WebGPU the input size barely matters for YOLO26 (~23–25 ms at 320 and 416): the time is per-run overhead, not pixels, so 320 buys no speed there. YOLO11n is faster (14–17 ms model), so its architecture, not the input size, is the lever if WebGPU needs more than ~37 detections/s. (2) On WASM, 320 is ~1.7× faster than 416 (12 vs 7 detections/s). (3) No model reaches 60 detections/s, so 1.5's cadence control is needed either way.
   *Done when:* the results table is in SPEC.md and a default model/resolution is chosen (decision recorded).
 - **1.5 Cadence control.** Detect every N frames with N adaptive to inference ms; at most one inference in flight; stale results are tagged with their frame's `mediaTimeSec`; a `requestDetection()` hook is available for track loss. The HUD shows cadence.
   *Done when:* capture fps stays ≥ 50 on the baseline PC with detection running, and cadence adapts if inference is artificially slowed.
@@ -240,6 +261,6 @@ Each step is small, self-contained, and ends with a **Done when** check that can
 
 All original questions resolved on 2026-11-29 (see D6–D12). Remaining:
 
-1. Exact GPU model of the baseline PC — record in step 1.4.
+1. ~~Exact GPU model of the baseline PC~~ — NVIDIA GeForce RTX 3070 Laptop GPU (recorded in 1.4, 2026-12-01).
 2. Score falloff curve (linear by default, §4) — revisit after M3 playtesting.
 3. Game layer specifics — discuss before starting it (D11).
