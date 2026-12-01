@@ -2,7 +2,7 @@ import type { Box } from './types';
 
 /**
  * How a source frame is fitted into the model's square input: scaled to fit (aspect kept),
- * centred, the rest padded with grey. Same arithmetic as training/smoke_test.py.
+ * centered, the rest padded with gray. Same arithmetic as training/smoke_test.py.
  */
 export interface Letterbox {
   sizePx: number;
@@ -22,7 +22,7 @@ export interface Letterbox {
   padYPx: number;
 }
 
-/** Ultralytics' padding grey, 0–255. */
+/** Ultralytics' padding gray, 0–255. */
 export const letterboxPadValue = 114;
 
 export function computeLetterbox(
@@ -50,7 +50,7 @@ export function computeLetterbox(
   };
 }
 
-/** Python's round(): halves go to the even neighbour, so sizes match Ultralytics exactly. */
+/** Python's round(): halves go to the even neighbor, so sizes match Ultralytics exactly. */
 export function roundHalfEven(x: number): number {
   const floor = Math.floor(x);
   const diff = x - floor;

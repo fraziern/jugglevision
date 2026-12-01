@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Ema } from './ema';
 
 describe('Ema', () => {
-  it('is NaN until the first sample, which initialises it', () => {
+  it('is NaN until the first sample, which initializes it', () => {
     const ema = new Ema(0.1);
     expect(ema.value).toBeNaN();
     expect(ema.add(5)).toBe(5);

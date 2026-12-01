@@ -1,4 +1,4 @@
-"""Fine-tunes YOLO26n on the labelled ball dataset and exports it to ONNX (SPEC 4.3).
+"""Fine-tunes YOLO26n on the labeled ball dataset and exports it to ONNX (SPEC 4.3).
 
 Trains a single "ball" class from the COCO-pretrained weights on the dataset written by
 build_dataset.py, prints the held-out (val) metrics, and exports the best weights in the
@@ -43,7 +43,7 @@ def data_yaml_for(dataset: Path, runs: Path) -> Path:
     """The dataset's data.yaml, or, if val is empty, a copy that validates on train.
 
     Ultralytics can't train without a val split. Metrics on training frames overstate the
-    model, so this is only for a first trial before the held-out clip is labelled.
+    model, so this is only for a first trial before the held-out clip is labeled.
     """
     if count_images(dataset / "images" / "val") > 0:
         return dataset / "data.yaml"

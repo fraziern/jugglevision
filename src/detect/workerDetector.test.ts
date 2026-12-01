@@ -127,7 +127,7 @@ describe('WorkerDetector', () => {
     const detector = new WorkerDetector(() => new FakeWorker());
     const close = vi.fn();
     const bitmap: ImageBitmap = { close, width: 320, height: 180 };
-    await expect(detector.detect(bitmap, 0, 10, 10)).rejects.toThrow(/not initialised/);
+    await expect(detector.detect(bitmap, 0, 10, 10)).rejects.toThrow(/not initialized/);
     expect(close).toHaveBeenCalled();
   });
 });

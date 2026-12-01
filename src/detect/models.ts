@@ -18,7 +18,7 @@ export function findModel(id: string): DetectorModel | undefined {
   return detectorModels.find((m) => m.id === id);
 }
 
-/** Same-origin URL, honouring Vite's base path so subpath deployments work. */
+/** Same-origin URL, honoring Vite's base path so subpath deployments work. */
 export function modelUrl(baseUrl: string, model: DetectorModel): string {
   return `${baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`}models/${model.id}.onnx`;
 }

@@ -87,7 +87,7 @@ export class WorkerDetector implements Detector {
     const worker = this.worker;
     if (worker === null) {
       if (msg.type === 'detect') msg.bitmap.close();
-      return Promise.reject(new Error('Detector not initialised'));
+      return Promise.reject(new Error('Detector not initialized'));
     }
     return new Promise<FromWorker>((resolve, reject) => {
       this.pending.set(msg.id, { resolve, reject });

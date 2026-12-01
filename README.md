@@ -2,7 +2,7 @@
 
 A browser app that watches you juggle LED balls through a webcam, tracks every ball, and lets you set two symmetrical virtual **targets** at the top of your pattern to aim each throw's peak at. Everything runs on your device: no video or frames leave the browser.
 
-**Status: early development.** The app plays clips and the live camera with performance stats, and runs an object detector in the browser. The pretrained detector doesn't recognise the LED balls, so a ball model is being trained on labelled footage next. Tracking and targets are still to come. The full plan is in [SPEC.md](SPEC.md).
+**Status: early development.** The app plays clips and the live camera with performance stats, and runs an object detector in the browser. The pretrained detector doesn't recognize the LED balls, so a ball model is being trained on labeled footage next. Tracking and targets are still to come. The full plan is in [SPEC.md](SPEC.md).
 
 | Milestone                                     | Status                                                                                            |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------- |
@@ -10,7 +10,7 @@ A browser app that watches you juggle LED balls through a webcam, tracks every b
 | M1 Detection                                  | in progress: 1.1 export ✓, 1.2 pre/post-processing ✓, 1.3 detector in the app ✓; 1.4–1.5 after M4 |
 | M2 Tracking                                   | not started                                                                                       |
 | M3 Targets & hits (MVP)                       | not started                                                                                       |
-| M4 Fine-tuning (moved ahead of 1.4)           | in progress: 4.1 ball labeller ✓; 4.2 labelling next                                              |
+| M4 Fine-tuning (moved ahead of 1.4)           | in progress: 4.1 ball labeler ✓; 4.2 labeling next                                                |
 | M5 Practice stats & drills                    | not started                                                                                       |
 
 ## What works now
@@ -57,7 +57,7 @@ npm run format     # apply Prettier
 ```
 
 - **Dev-only shortcut:** `?clip=/fixtures-private/<file>.mp4` loads a clip from the dev server.
-- **Ball labeller (dev only):** with `npm run dev`, open `/labeler.html` to box the balls in `fixtures-private/` clips frame by frame (keys are listed on the page). Labels and frame images are saved to `fixtures-private/labels/`. `python training/build_dataset.py --val A2 --preview 12` turns them into a YOLO dataset in `fixtures-private/datasets/ball/`, holding out clips matching `--val`; see [training/README.md](training/README.md). Once `python training/train.py` has written a trial model (`fixtures-private/models/ball-416.onnx`), the labeller loads it on page load and suggests boxes on new frames; `M` re-runs it on the current frame.
+- **Ball labeler (dev only):** with `npm run dev`, open `/labeler.html` to box the balls in `fixtures-private/` clips frame by frame (keys are listed on the page). Labels and frame images are saved to `fixtures-private/labels/`. `python training/build_dataset.py --val A2 --preview 12` turns them into a YOLO dataset in `fixtures-private/datasets/ball/`, holding out clips matching `--val`; see [training/README.md](training/README.md). Once `python training/train.py` has written a trial model (`fixtures-private/models/ball-416.onnx`), the labeler loads it on page load and suggests boxes on new frames; `M` re-runs it on the current frame.
 - **Recording test clips:** see [docs/recording-fixtures.md](docs/recording-fixtures.md). Clips go in `fixtures-private/`, which is gitignored and must never be committed.
 - **Code layout and conventions:** see [CLAUDE.md](CLAUDE.md).
 
@@ -65,6 +65,6 @@ npm run format     # apply Prettier
 
 See [DEPLOYMENT.md](DEPLOYMENT.md).
 
-## Licence
+## License
 
 [AGPL-3.0](LICENSE). The detector uses Ultralytics YOLO (AGPL-3.0). If you host a modified version, you must offer its source to its users; see DEPLOYMENT.md.

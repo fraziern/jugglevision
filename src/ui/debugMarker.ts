@@ -2,7 +2,7 @@ import type { Overlay } from './videoCanvas';
 
 /**
  * Fixed spot in *unmirrored* video coordinates, as a fraction of the frame. Deliberately
- * off-centre (left, upper) so toggling mirroring visibly moves it across the screen while it
+ * off-center (left, upper) so toggling mirroring visibly moves it across the screen while it
  * stays on the same physical spot in the image.
  */
 export const debugMarkerFraction = { x: 0.25, y: 0.3 } as const;

@@ -12,10 +12,10 @@ How to record the juggling clips used for development, regression tests (SPEC st
 | Resolution                       | 1080p (720p OK)                                              | Balls near the top must stay several pixels wide                                                                                      |
 | Format                           | **H.264 `.mp4`**                                             | Chrome often can't play HEVC/H.265. iPhone: _Settings → Camera → Formats → Most Compatible_. Android: turn off HEVC/"high efficiency" |
 | Orientation                      | **Landscape**                                                | Pattern is wider than tall once throws are high                                                                                       |
-| Stabilisation                    | **Off**                                                      | Stabilisation moves the frame; the tracker assumes a fixed camera                                                                     |
-| Exposure / focus                 | **Locked** (tap-and-hold AE/AF lock on phones) after framing | Auto-exposure "pumping" changes LED colours between frames                                                                            |
+| Stabilization                    | **Off**                                                      | Stabilization moves the frame; the tracker assumes a fixed camera                                                                     |
+| Exposure / focus                 | **Locked** (tap-and-hold AE/AF lock on phones) after framing | Auto-exposure "pumping" changes LED colors between frames                                                                             |
 | Shutter (if manual)              | 1/250 s or faster                                            | Less blur at the bottom of the arc; peaks are slow anyway                                                                             |
-| HDR, beauty, night mode, filters | **Off**                                                      | They alter colours and add frame blending                                                                                             |
+| HDR, beauty, night mode, filters | **Off**                                                      | They alter colors and add frame blending                                                                                              |
 
 If you can, record at least one clip with **the webcam you'll practise with** (e.g. via the Windows Camera app). Phone clips are fine for everything else.
 
@@ -24,18 +24,18 @@ If you can, record at least one clip with **the webcam you'll practise with** (e
 - **Tripod or a solid surface.** The camera must not move during a clip.
 - **Front-facing** (SPEC D10): camera square to you, at about chest height, lens level (not tilted up).
 - **Distance:** far enough that the _highest_ throw plus about one ball-height of margin fits in frame, and your hands at the bottom are visible. Usually 3–4 m. Do a test throw and check before recording.
-- Centre yourself left–right.
-- **Background:** as plain as you can manage. Keep **lamps, windows, screens, reflections and coloured lights out of frame**; they look like LEDs to the detector. Avoid clothing in the same colours as the balls.
+- Center yourself left–right.
+- **Background:** as plain as you can manage. Keep **lamps, windows, screens, reflections and colored lights out of frame**; they look like LEDs to the detector. Avoid clothing in the same colors as the balls.
 
 ## 3. Balls
 
-- **Distinct fixed colour per ball, solid (no flashing/fading)** for the main clips (SPEC D8). Pick colours far apart, e.g. red, green and blue.
+- **Distinct fixed color per ball, solid (no flashing/fading)** for the main clips (SPEC D8). Pick colors far apart, e.g. red, green and blue.
 - Fresh batteries, so all three are similarly bright.
-- Note the colour set in the clip log (section 6).
+- Note the color set in the clip log (section 6).
 
 ## 4. Shot list
 
-Start every clip with **~3 s standing still, then show each ball to the camera one at a time** (hold it up near chest height for ~1 s), then juggle. This gives clean colour samples and an easy start point.
+Start every clip with **~3 s standing still, then show each ball to the camera one at a time** (hold it up near chest height for ~1 s), then juggle. This gives clean color samples and an easy start point.
 
 | #     | Lighting                  | What to juggle                                                                                  | Length       | Used for                                 |
 | ----- | ------------------------- | ----------------------------------------------------------------------------------------------- | ------------ | ---------------------------------------- |
@@ -61,7 +61,7 @@ For the peak ground truth (step 3.7), every clip just needs ≥ 50 clean throws.
 Create `fixtures-private/README.md` with one row per clip:
 
 ```markdown
-| File                         | Device          | Resolution | fps | Lighting          | Ball colours     | Notes         |
+| File                         | Device          | Resolution | fps | Lighting          | Ball colors      | Notes         |
 | ---------------------------- | --------------- | ---------- | --- | ----------------- | ---------------- | ------------- |
 | 20261201_A1_lights-on_01.mp4 | Pixel 8, tripod | 1920×1080  | 60  | ceiling lights on | red, green, blue | normal height |
 ```
@@ -70,5 +70,5 @@ Create `fixtures-private/README.md` with one row per clip:
 
 1. `npm run dev`, then open the clip with **Open clip…** (or drop it on the page), or use `http://localhost:5173/?clip=/fixtures-private/<file>.mp4`.
 2. It should play, pause and scrub. If it says the format isn't supported, re-record with H.264 (see section 1).
-3. Scrub to the top of a throw: the ball should be visible and its colour recognisable, not a white blob. If balls look white/blown out, lower exposure and re-lock it.
+3. Scrub to the top of a throw: the ball should be visible and its color recognizable, not a white blob. If balls look white/blown out, lower exposure and re-lock it.
 4. From step 0.3 onward, the HUD shows the clip's fps; confirm it's ~60.

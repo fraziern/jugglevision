@@ -1,5 +1,5 @@
 /**
- * Ball labeller (SPEC 4.1), a dev-only page: step through a fixture clip, box each ball,
+ * Ball labeler (SPEC 4.1), a dev-only page: step through a fixture clip, box each ball,
  * accept the frame. Accepted frames are saved as a JPEG plus one labels JSON per clip in
  * fixtures-private/labels/; training/build_dataset.py turns them into a YOLO dataset.
  */
@@ -412,7 +412,7 @@ async function accept(): Promise<void> {
   const clip = state.clip;
   const t = state.shownT;
   if (!canEdit() || labels === null || clip === null || t === null) return;
-  // The JPEG must be the labelled frame: the one presented now.
+  // The JPEG must be the labeled frame: the one presented now.
   if (state.frameT === null || frameKey(state.frameT) !== frameKey(t)) {
     showError(new Error('The frame on screen changed; step to it again before accepting'));
     return;
@@ -592,7 +592,7 @@ function updateTimeUi(): void {
 
 function updateFrameUi(): void {
   const text: Record<FrameStatus, string> = {
-    none: 'unlabelled',
+    none: 'unlabeled',
     suggested: 'suggested',
     draft: 'draft (not saved)',
     accepted: 'accepted',
@@ -971,7 +971,7 @@ el.seekSlider.addEventListener('change', () => {
 el.clipSelect.addEventListener('change', () => {
   void openClip(el.clipSelect.value);
 });
-// Before a paused frame is labelled it must be shown: a play that ends pauses on a frame.
+// Before a paused frame is labeled it must be shown: a play that ends pauses on a frame.
 video.addEventListener('pause', () => {
   if (!state.busy && state.labels !== null) void navigate(() => nextFrame(100));
 });

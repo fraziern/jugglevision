@@ -1,14 +1,14 @@
-"""Builds a YOLO dataset from the ball labeller's output (SPEC 4.1/4.2).
+"""Builds a YOLO dataset from the ball labeler's output (SPEC 4.1/4.2).
 
 Reads fixtures-private/labels/<clip>.json plus the accepted frame images saved next to them
 (labels/<clip>/<frameKey>.jpg) and writes, under fixtures-private/datasets/ball/:
 
     images/{train,val}/<clip>_<frameKey>.jpg
-    labels/{train,val}/<clip>_<frameKey>.txt   one "0 cx cy w h" line per ball (normalised)
+    labels/{train,val}/<clip>_<frameKey>.txt   one "0 cx cy w h" line per ball (normalized)
     data.yaml                                  single class: ball
     preview/                                   with --preview: images with the boxes drawn
 
-The split is by clip, never by frame (neighbouring frames are near-duplicates): clips whose
+The split is by clip, never by frame (neighboring frames are near-duplicates): clips whose
 name contains a --val substring go to val. Everything stays in fixtures-private/ (SPEC D12).
 
     python training/build_dataset.py --val A2 --preview 12
@@ -135,7 +135,7 @@ def main() -> int:
         print(f"{split}: {s['clips']} clips, {s['frames']} frames, {s['boxes']} boxes, {s['empty']} empty frames")
     for v in args.val:
         if not any(v in clip for clip in clips_written):
-            print(f"note: no labelled frames in a clip matching --val {v} yet, so nothing is held out for it")
+            print(f"note: no labeled frames in a clip matching --val {v} yet, so nothing is held out for it")
     if stats["val"]["frames"] == 0:
         hint = "label frames in a held-out clip" if args.val else "pass --val <clip substring> to hold out a clip"
         print(f"warning: the val split is empty; {hint}. Training needs it to measure the model;"

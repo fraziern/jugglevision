@@ -25,7 +25,7 @@ async function check(response: Response): Promise<Response> {
 export async function listClips(): Promise<ClipInfo[]> {
   const response = await fetch(`${base}clips`, { headers });
   if (!(response.headers.get('content-type') ?? '').includes('application/json')) {
-    throw new Error('The labeller API is missing: run it with `npm run dev`.');
+    throw new Error('The labeler API is missing: run it with `npm run dev`.');
   }
   return (await (await check(response)).json()) as ClipInfo[];
 }

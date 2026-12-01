@@ -70,7 +70,7 @@ async function init(config: DetectorConfig): Promise<FromWorker> {
 async function detect(msg: Extract<ToWorker, { type: 'detect' }>): Promise<FromWorker> {
   const { bitmap } = msg;
   try {
-    if (state === null) throw new Error('Detector not initialised');
+    if (state === null) throw new Error('Detector not initialized');
     const { session, config, ctx, chw } = state;
     const size = config.inputSizePx;
 

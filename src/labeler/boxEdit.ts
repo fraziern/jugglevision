@@ -148,7 +148,7 @@ export function carryOver(
 /**
  * Combines model detections with the boxes already on a frame (carried over, or the user's).
  * Each existing box takes the nearest unclaimed detection within its reach (twice its larger
- * side, at least minReachPx, between centres): the detection's position with the box's ball.
+ * side, at least minReachPx, between centers): the detection's position with the box's ball.
  * Then boxes still unmatched take the nearest leftover detection within maxJumpPx: a fast ball
  * can outrun a carried-over guess, and a stale box plus an 'unknown' duplicate is worse. The
  * cap keeps a false positive elsewhere in the frame from taking a missed ball's identity.
@@ -162,13 +162,13 @@ export function mergeDetections(
   maxJumpPx: number,
   minReachPx = 60,
 ): LabelBox[] {
-  const centre = (b: Box): [number, number] => [(b.x1 + b.x2) / 2, (b.y1 + b.y2) / 2];
+  const center = (b: Box): [number, number] => [(b.x1 + b.x2) / 2, (b.y1 + b.y2) / 2];
   const pairs: { i: number; j: number; d: number }[] = [];
   current.forEach((box, i) => {
-    const [cx, cy] = centre(box);
+    const [cx, cy] = center(box);
     const reach = Math.max(minReachPx, 2 * Math.max(box.x2 - box.x1, box.y2 - box.y1));
     detected.forEach((det, j) => {
-      const [dx, dy] = centre(det);
+      const [dx, dy] = center(det);
       const d = Math.hypot(dx - cx, dy - cy);
       if (d <= reach) pairs.push({ i, j, d });
     });
@@ -187,10 +187,10 @@ export function mergeDetections(
   const leftovers: { i: number; j: number; d: number }[] = [];
   current.forEach((box, i) => {
     if (matchOf.has(i)) return;
-    const [cx, cy] = centre(box);
+    const [cx, cy] = center(box);
     detected.forEach((det, j) => {
       if (claimed.has(j)) return;
-      const [dx, dy] = centre(det);
+      const [dx, dy] = center(det);
       const d = Math.hypot(dx - cx, dy - cy);
       if (d <= maxJumpPx) leftovers.push({ i, j, d });
     });

@@ -34,7 +34,7 @@ describe('labelerPlugin request checks', () => {
     expect(parseRoute('labels/a.mp4/extra')).toBeNull();
   });
 
-  it('only allows same-origin requests from loopback with the labeller header', () => {
+  it('only allows same-origin requests from loopback with the labeler header', () => {
     const ok = { 'sec-fetch-site': 'same-origin', 'x-labeler': '1' };
     expect(isAllowedRequest({ headers: ok, remoteAddress: '127.0.0.1' })).toBe(true);
     expect(isAllowedRequest({ headers: ok, remoteAddress: '::1' })).toBe(true);

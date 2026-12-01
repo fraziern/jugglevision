@@ -18,7 +18,7 @@ function rawTensor(columns: number[][]): { data: Float32Array; dims: number[] } 
 }
 
 describe('detectLayout', () => {
-  it('recognises both exported layouts', () => {
+  it('recognizes both exported layouts', () => {
     expect(detectLayout([1, 84, 2100])).toBe('raw');
     expect(detectLayout([1, 300, 6])).toBe('end2end');
   });

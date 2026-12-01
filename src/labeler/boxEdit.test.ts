@@ -66,7 +66,7 @@ describe('boxEdit', () => {
     expect(dragBox(start, 'w', 30, 0, W, H)).toEqual(b('red', 30, 10, 40, 30));
   });
 
-  it('nextBallId takes the first unused colour', () => {
+  it('nextBallId takes the first unused color', () => {
     expect(nextBallId([])).toBe('red');
     expect(nextBallId([b('red', 0, 0, 5, 5), b('blue', 0, 0, 5, 5)])).toBe('green');
     expect(nextBallId([b('red', 0, 0, 5, 5), b('green', 0, 0, 5, 5), b('blue', 0, 0, 5, 5)])).toBe(
@@ -118,7 +118,7 @@ describe('boxEdit', () => {
 });
 
 describe('mergeDetections', () => {
-  const J = 330; // maxJumpPx: 15% of a 1080p frame's diagonal, as the labeller uses
+  const J = 330; // maxJumpPx: 15% of a 1080p frame's diagonal, as the labeler uses
   const det = (x1: number, y1: number, x2: number, y2: number) => ({ x1, y1, x2, y2 });
 
   it('moves each box to its nearest detection, keeping the ball', () => {
@@ -163,7 +163,7 @@ describe('mergeDetections', () => {
   });
 
   it('the jump cap includes its limit', () => {
-    const red = b('red', 0, 0, 20, 20); // centre 10,10
+    const red = b('red', 0, 0, 20, 20); // center 10,10
     expect(mergeDetections([red], [det(330, 0, 350, 20)], J)).toEqual([b('red', 330, 0, 350, 20)]);
     expect(mergeDetections([red], [det(331, 0, 351, 20)], J)).toEqual([
       red,
@@ -172,9 +172,9 @@ describe('mergeDetections', () => {
   });
 
   it('reach is twice the larger side: within reach beats nearer but out of reach', () => {
-    const red = b('red', 0, 0, 100, 100); // centre 50,50; reach 200
-    const green = b('green', 270, 40, 290, 60); // centre 280,50; reach max(60, 40) = 60
-    const x = det(190, 40, 210, 60); // centre 200,50: 150 px from red, 80 px from green
+    const red = b('red', 0, 0, 100, 100); // center 50,50; reach 200
+    const green = b('green', 270, 40, 290, 60); // center 280,50; reach max(60, 40) = 60
+    const x = det(190, 40, 210, 60); // center 200,50: 150 px from red, 80 px from green
     expect(mergeDetections([red, green], [x], J)).toEqual([b('red', 190, 40, 210, 60), green]);
   });
 

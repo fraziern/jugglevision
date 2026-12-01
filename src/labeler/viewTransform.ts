@@ -1,5 +1,5 @@
 /**
- * Maps video pixels to canvas pixels for the labeller's zoom and pan:
+ * Maps video pixels to canvas pixels for the labeler's zoom and pan:
  * canvas = video * scale + offset.
  */
 export interface View {
@@ -8,7 +8,7 @@ export interface View {
   offsetY: number;
 }
 
-/** Fits the whole frame inside the canvas, centred. */
+/** Fits the whole frame inside the canvas, centered. */
 export function fitView(videoW: number, videoH: number, canvasW: number, canvasH: number): View {
   const scale = Math.min(canvasW / videoW, canvasH / videoH);
   return {

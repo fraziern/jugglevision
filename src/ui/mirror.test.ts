@@ -28,7 +28,7 @@ describe('mirror', () => {
     }
   });
 
-  it('the debug marker is off-centre, so mirroring visibly moves it on screen', () => {
+  it('the debug marker is off-center, so mirroring visibly moves it on screen', () => {
     const xPx = widthPx * debugMarkerFraction.x;
     expect(mirrorX(xPx, widthPx, true)).not.toBe(xPx);
   });

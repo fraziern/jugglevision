@@ -1,4 +1,4 @@
-/** Exponential moving average. The first sample initialises it (no 0 sentinel). */
+/** Exponential moving average. The first sample initializes it (no 0 sentinel). */
 export class Ema {
   private current = Number.NaN;
 

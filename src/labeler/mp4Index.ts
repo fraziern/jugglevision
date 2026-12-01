@@ -1,7 +1,7 @@
 /**
  * Exact frame presentation times for the first video track of an MP4/MOV file, read from
  * its sample tables (moov/trak/mdia/minf/stbl: stts + ctts, timescale from mdhd, start
- * offset from edts/elst). The labeller steps frame by frame with these instead of guessing
+ * offset from edts/elst). The labeler steps frame by frame with these instead of guessing
  * frame durations, which vary in phone recordings (variable frame rate, held frames).
  */
 

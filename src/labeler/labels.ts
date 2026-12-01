@@ -1,5 +1,5 @@
 /**
- * Label data for the ball labeller (SPEC 4.1). Boxes are in unmirrored source-video pixels.
+ * Label data for the ball labeler (SPEC 4.1). Boxes are in unmirrored source-video pixels.
  * One JSON file per clip, in fixtures-private/labels/ (never committed, SPEC D12).
  */
 

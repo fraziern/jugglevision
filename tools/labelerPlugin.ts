@@ -1,5 +1,5 @@
 /**
- * Dev-server API for the ball labeller (SPEC 4.1): lists clips in fixtures-private/ and saves
+ * Dev-server API for the ball labeler (SPEC 4.1): lists clips in fixtures-private/ and saves
  * labels and frame images there. Runs only under `vite` (dev), never in a build; refuses
  * anything but same-origin requests from this machine. Nothing leaves the PC.
  */
@@ -12,7 +12,7 @@ export const apiPrefix = '/__labeler/api/';
 const maxJsonBytes = 20 * 1024 * 1024;
 const maxImageBytes = 20 * 1024 * 1024;
 
-/** Clip file names we serve: no paths; MP4/MOV, whose frame index the labeller reads. */
+/** Clip file names we serve: no paths; MP4/MOV, whose frame index the labeler reads. */
 export function isClipName(name: string): boolean {
   return /^[\w][\w.-]*\.(mp4|mov|m4v)$/i.test(name) && !name.includes('..');
 }
@@ -109,10 +109,10 @@ export function labelerPlugin(fixturesDir: string): Plugin {
     if (route.kind === 'clips') {
       if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed');
       const names = (await readdir(fixturesDir)).filter(isClipName).sort();
-      const labelled = new Set(await readdir(labelsDir).catch(() => [] as string[]));
+      const labeled = new Set(await readdir(labelsDir).catch(() => [] as string[]));
       send(
         200,
-        names.map((name) => ({ name, hasLabels: labelled.has(`${clipStem(name)}.json`) })),
+        names.map((name) => ({ name, hasLabels: labeled.has(`${clipStem(name)}.json`) })),
       );
       return;
     }

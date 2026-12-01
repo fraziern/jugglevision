@@ -8,7 +8,7 @@ import {
 } from './letterbox';
 
 describe('computeLetterbox', () => {
-  it('fits 1920x1080 into 320: full width, centred vertically', () => {
+  it('fits 1920x1080 into 320: full width, centered vertically', () => {
     expect(computeLetterbox(1920, 1080, 320)).toEqual({
       sizePx: 320,
       scale: 320 / 1920,

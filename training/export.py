@@ -38,7 +38,7 @@ def export_onnx(model, imgsz: int, opset: int, end2end: bool, target: Path) -> P
             imgsz=imgsz,
             opset=opset,
             # onnxslim 0.1.99 segfaults here on Windows; ORT applies the same graph
-            # optimisations at session creation, so skipping it costs little.
+            # optimizations at session creation, so skipping it costs little.
             simplify=False,
             dynamic=False,
             batch=1,

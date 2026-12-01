@@ -25,7 +25,7 @@ EXPECTED = [f"{m}-{s}.onnx" for m in ("yolo11n", "yolo26n") for s in (320, 416)]
 
 
 def letterbox(image_bgr: np.ndarray, size: int) -> np.ndarray:
-    """Resize keeping aspect ratio, pad to size x size with grey 114 (Ultralytics' value)."""
+    """Resize keeping aspect ratio, pad to size x size with gray 114 (Ultralytics' value)."""
     h, w = image_bgr.shape[:2]
     scale = min(size / w, size / h)
     new_w, new_h = round(w * scale), round(h * scale)

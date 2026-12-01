@@ -19,13 +19,13 @@ python training/export.py        # yolo11n + yolo26n at 320 and 416
 python training/smoke_test.py    # onnxruntime run on a sample image
 ```
 
-`export.py` downloads the official COCO-pretrained `.pt` weights into `training/weights/` (gitignored) and writes `public/models/<model>-<imgsz>.onnx`. Settings: opset 17, static batch 1, fp32, no onnxslim (it segfaulted on Windows; ORT optimises the graph at load anyway).
+`export.py` downloads the official COCO-pretrained `.pt` weights into `training/weights/` (gitignored) and writes `public/models/<model>-<imgsz>.onnx`. Settings: opset 17, static batch 1, fp32, no onnxslim (it segfaulted on Windows; ORT optimizes the graph at load anyway).
 
 The `.onnx` files are **not committed** (~10 MB each, and reproducible from this script). Run `export.py` after cloning.
 
 ## Model I/O
 
-All models take `images`: `float32 [1, 3, S, S]`, RGB, values 0–1, letterboxed to S×S with grey (114/255) padding. S is 320 or 416.
+All models take `images`: `float32 [1, 3, S, S]`, RGB, values 0–1, letterboxed to S×S with gray (114/255) padding. S is 320 or 416.
 
 | File               | Output `output0` | Layout                                                                                 | Needs NMS          |
 | ------------------ | ---------------- | -------------------------------------------------------------------------------------- | ------------------ |
@@ -40,13 +40,13 @@ Smoke-test results on Ultralytics' `bus.jpg` (score ≥ 0.25): every model finds
 
 ## Dataset (SPEC step 4.1)
 
-Ball labels come from the dev-only labeller: run `npm run dev` and open `/labeler.html`. Accepted frames are saved in `fixtures-private/labels/` (one JSON per clip plus the frame JPEGs). Build the YOLO dataset from them:
+Ball labels come from the dev-only labeler: run `npm run dev` and open `/labeler.html`. Accepted frames are saved in `fixtures-private/labels/` (one JSON per clip plus the frame JPEGs). Build the YOLO dataset from them:
 
 ```bash
 <python> training/build_dataset.py --val A2 --preview 12
 ```
 
-This writes `fixtures-private/datasets/ball/` (`images/`, `labels/`, `data.yaml`, one class `ball`). Clips whose name contains a `--val` substring form the validation split, so neighbouring frames never land on both sides. `--preview N` saves N images with the boxes drawn, to check they sit on the balls. All of it stays in `fixtures-private/` (gitignored, SPEC D12).
+This writes `fixtures-private/datasets/ball/` (`images/`, `labels/`, `data.yaml`, one class `ball`). Clips whose name contains a `--val` substring form the validation split, so neighboring frames never land on both sides. `--preview N` saves N images with the boxes drawn, to check they sit on the balls. All of it stays in `fixtures-private/` (gitignored, SPEC D12).
 
 ## Fine-tune (SPEC step 4.3)
 
@@ -61,6 +61,6 @@ Ultralytics runs with `YOLO_OFFLINE=1`, so it sends no usage analytics and downl
 
 Options: `--epochs`, `--patience`, `--imgsz` (train and export size), `--batch`, `--device` (`cpu`, `0`), `--name` (run folder), `--base` (another `.pt` in `training/weights/`).
 
-## Licences
+## Licenses
 
-Ultralytics code and the YOLO11/YOLO26 weights are AGPL-3.0 (per Ultralytics' licence for its released weights), which matches this project. The weights are trained on COCO: its annotations are CC BY 4.0, and its images are Flickr photos under their own terms. We don't redistribute any COCO images. torch is BSD-3, onnx and opencv-python are Apache-2.0, and onnxruntime is MIT.
+Ultralytics code and the YOLO11/YOLO26 weights are AGPL-3.0 (per Ultralytics' license for its released weights), which matches this project. The weights are trained on COCO: its annotations are CC BY 4.0, and its images are Flickr photos under their own terms. We don't redistribute any COCO images. torch is BSD-3, onnx and opencv-python are Apache-2.0, and onnxruntime is MIT.
