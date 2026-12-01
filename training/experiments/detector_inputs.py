@@ -194,10 +194,10 @@ def val_samples(variant: str, val: list[str], shift: tuple[int, int] = (0, 0), c
                     dropped += 1
                     if visible:
                         partial.append(box)
-            applied = (0, 0)
+            applied = (0, 0)  # the requested shift, limited by the frame edge (per clip)
             if cfg["crop"] and clip_boxes:
                 cx0, cy0, _ = crop_window(clip_boxes, width, height, crop_px=crop_px)
-                applied = (x0 - cx0, y0 - cy0)  # the requested shift, limited by the frame edge
+                applied = (x0 - cx0, y0 - cy0)
             samples.append({"image": image, "truth": truth, "partial": partial, "dropped": dropped, "applied": applied})
     return samples
 
@@ -292,7 +292,7 @@ def main() -> int:
         shift_samples = [val_samples(variant, args.val, sh) for sh in shifts]
         shifted = [r] + [evaluate(trained, sm, cfg["imgsz"], args.device) for sm in shift_samples[1:]]
         r["shifts"] = [
-            {"requested": sh, "applied": sm[0]["applied"] if sm else (0, 0), **{k: x[k] for k in ("recall", "fn", "fp", "cut_off")}}
+            {"requested": sh, "applied": sorted({x["applied"] for x in sm}), **{k: x[k] for k in ("recall", "fn", "fp", "cut_off")}}
             for sh, sm, x in zip(shifts, shift_samples, shifted)
         ]
         r["recall_mean_shifted"] = statistics.fmean(x["recall"] for x in shifted)
