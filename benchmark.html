@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Detector Benchmark</title>
+    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/benchmark/benchmark.css" />
+  </head>
+  <body>
+    <!-- Dev-only tool (SPEC 1.4): served by `npm run dev`, not part of the build. -->
+    <header class="toolbar">
+      <h1>Detector Benchmark</h1>
+      <label>
+        Clip
+        <select id="clip-select">
+          <option value="" disabled selected>—</option>
+        </select>
+      </label>
+      <label>
+        Frames
+        <select id="frames-select">
+          <option value="30">30</option>
+          <option value="100" selected>100</option>
+          <option value="300">300</option>
+        </select>
+      </label>
+      <label><input id="wasm-toggle" type="checkbox" /> Include WASM (slow)</label>
+      <button id="run-button" type="button">Run</button>
+      <button id="copy-button" type="button" disabled>Copy Markdown</button>
+      <span id="status" class="mono">Pick a clip.</span>
+    </header>
+    <main class="bench-body">
+      <fieldset id="model-list" class="bench-models">
+        <legend>Models</legend>
+      </fieldset>
+      <table id="results" class="bench-results">
+        <thead>
+          <tr>
+            <th>Model</th>
+            <th>Backend</th>
+            <th>GPU</th>
+            <th>Init ms</th>
+            <th>Model ms mean / p95</th>
+            <th>Round trip ms mean / p95</th>
+            <th>Detections/s</th>
+            <th>Balls/frame</th>
+            <th>Boxes/frame</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <p class="bench-note">
+        Each model runs on the same frames, sampled evenly after the first 5 s of the clip (decoded
+        once per input size), after 5 warm-up frames. <em>Model</em> is the worker's session.run
+        time; <em>round trip</em> is from handing the frame to the worker to its boxes back
+        (transfer, letterbox, model, decode). Detections/s = 1000 / round trip, one in flight at a
+        time. Balls/frame counts the model's ball classes (pretrained models: COCO sports ball).
+      </p>
+      <video id="video" muted playsinline hidden></video>
+    </main>
+    <script type="module" src="/src/benchmark/main.ts"></script>
+  </body>
+</html>

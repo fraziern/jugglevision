@@ -33,6 +33,7 @@ describe('models', () => {
     expect(availableModels(true).map((m) => m.id)).toEqual([
       ...detectorModels.map((m) => m.id),
       'ball-416',
+      'ball-320',
     ]);
     expect(privateModels.every((m) => m.private === true)).toBe(true);
     expect(findModel('ball-416')).toBeUndefined(); // not in the public list

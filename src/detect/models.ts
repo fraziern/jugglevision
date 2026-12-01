@@ -33,7 +33,10 @@ export const detectorModels: readonly DetectorModel[] = [
  * Rollup drops even the name and path (import.meta.env.DEV is a build-time constant).
  */
 export const privateModels: readonly DetectorModel[] = import.meta.env.DEV
-  ? [{ id: 'ball-416', inputSizePx: 416, classes: 'ballColors', private: true }]
+  ? [
+      { id: 'ball-416', inputSizePx: 416, classes: 'ballColors', private: true },
+      { id: 'ball-320', inputSizePx: 320, classes: 'ballColors', private: true },
+    ]
   : [];
 
 /** The models a build can offer: private ones only on the dev server. */

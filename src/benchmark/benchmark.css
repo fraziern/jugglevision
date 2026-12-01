@@ -1,0 +1,38 @@
+.bench-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 16px;
+}
+
+.bench-models {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0 0 12px;
+  border: 1px solid #333;
+}
+
+.bench-results {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.bench-results th,
+.bench-results td {
+  border: 1px solid #333;
+  padding: 4px 8px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.bench-results th:nth-child(-n + 3),
+.bench-results td:nth-child(-n + 3) {
+  text-align: left;
+}
+
+.bench-note {
+  max-width: 70ch;
+  color: #aaa;
+  font-size: 0.9rem;
+}
