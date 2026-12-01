@@ -19,10 +19,11 @@ doesn't learn one position. Labeled balls whose center falls outside the crop co
 missed (the full frame would still see them); a detection on a ball the crop edge cuts off
 isn't counted as false. The held-out crop is placed from that clip's own labels, which the
 app won't have, so crop variants are also scored with the crop shifted by SHIFT_PX in each
-direction (mean and worst case), and with ZOOM_CROPS_PX crops (scaled to the same input,
+direction (mean and worst case; the frame edge can limit a shift, e.g. near the top), and with ZOOM_CROPS_PX crops (scaled to the same input,
 like another zoom level). All fixtures share one camera position, zoom and room, so none of
 this measures other backgrounds. Caveat: the held-out clip also picks each run's best
-checkpoint (Ultralytics' val split), which flatters every variant equally.
+checkpoint (Ultralytics' val split). That flatters all variants, and the crop variants'
+centered scores most, since their val split is the centered, label-placed crop.
 
 Everything stays in fixtures-private/ (SPEC D12): datasets/exp-<variant>/ and
 runs/exp-<variant>/. No ONNX export, so fixtures-private/models/ is never touched.
@@ -42,7 +43,6 @@ import random
 import shutil
 import statistics
 import sys
-import time
 from pathlib import Path
 
 os.environ["YOLO_OFFLINE"] = "1"  # before ultralytics is imported: no analytics, no downloads
@@ -99,7 +99,6 @@ def build(variant: str, val: list[str], seed: int = 0) -> tuple[Path, dict]:
         (out / "labels" / split).mkdir(parents=True)
     rng = random.Random(seed)
     stats = {"train": 0, "val": 0, "dropped_val_boxes": 0, "val_boxes": 0}
-    gt: dict[str, list[dict]] = {}  # val image name -> boxes in that image's pixels
     for label_file in sorted(LABELS.glob("*.json")):
         data = json.loads(label_file.read_text(encoding="utf-8"))
         if not data["frames"]:
@@ -137,15 +136,13 @@ def build(variant: str, val: list[str], seed: int = 0) -> tuple[Path, dict]:
             cv2.imwrite(str(out / "images" / split / f"{name}.jpg"), image, [cv2.IMWRITE_JPEG_QUALITY, 95])
             (out / "labels" / split / f"{name}.txt").write_text("".join(lines), encoding="utf-8")
             stats[split] += 1
-            if split == "val":
-                gt[name] = boxes
     names = COLOR_CLASSES if cfg["classes"] == "color" else ["ball"]
     (out / "data.yaml").write_text(
         f"path: {out.as_posix()}\ntrain: images/train\nval: images/val\nnames:\n"
         + "".join(f"  {i}: {n}\n" for i, n in enumerate(names)),
         encoding="utf-8",
     )
-    return out, {"stats": stats, "gt": gt}
+    return out, {"stats": stats}
 
 
 def iou(a: dict, b: dict) -> float:
@@ -202,7 +199,7 @@ def val_samples(variant: str, val: list[str], shift: tuple[int, int] = (0, 0), c
 
 
 def evaluate(model, samples: list[dict], imgsz: int, device) -> dict:
-    tp = fp = fn = same_color = 0
+    tp = fp = fn = same_color = cut_off = 0
     ious, center_errs, ms = [], [], []
     for sample in samples:
         truth = sample["truth"]
@@ -238,13 +235,14 @@ def evaluate(model, samples: list[dict], imgsz: int, device) -> dict:
             center_errs.append(math.hypot((p["x1"] + p["x2"] - t["x1"] - t["x2"]) / 2, (p["y1"] + p["y2"] - t["y1"] - t["y2"]) / 2))
             same_color += p["cls"] == t["cls"]
         fn += len(unmatched) + sample["dropped"]
+        cut_off += sample["dropped"]
     recall = tp / (tp + fn) if tp + fn else 0.0
     precision = tp / (tp + fp) if tp + fp else 0.0
     return {
         "recall": recall,
         "precision": precision,
         "f1": 2 * recall * precision / (recall + precision) if recall + precision else 0.0,
-        "tp": tp, "fp": fp, "fn": fn,
+        "tp": tp, "fp": fp, "fn": fn, "cut_off": cut_off,
         "mean_iou": statistics.fmean(ious) if ious else 0.0,
         "center_err_px": statistics.median(center_errs) if center_errs else 0.0,
         "color_acc": same_color / tp if tp else 0.0,
@@ -288,6 +286,7 @@ def main() -> int:
         if cfg["crop"]:
             shifts += [(SHIFT_PX, 0), (-SHIFT_PX, 0), (0, SHIFT_PX), (0, -SHIFT_PX)]
         shifted = [r] + [evaluate(trained, val_samples(variant, args.val, sh), cfg["imgsz"], args.device) for sh in shifts[1:]]
+        r["shifts"] = [{"shift": sh, **{k: x[k] for k in ("recall", "fn", "fp", "cut_off")}} for sh, x in zip(shifts, shifted)]
         r["recall_mean_shifted"] = statistics.fmean(x["recall"] for x in shifted)
         r["recall_worst_shifted"] = min(x["recall"] for x in shifted)
         r["f1_worst_shifted"] = min(x["f1"] for x in shifted)
@@ -296,7 +295,7 @@ def main() -> int:
             # appear larger (smaller crop) or smaller (larger crop) than in training.
             for side in ZOOM_CROPS_PX:
                 z = evaluate(trained, val_samples(variant, args.val, crop_px=side), cfg["imgsz"], args.device)
-                r[f"zoom_{side}"] = {k: z[k] for k in ("recall", "precision", "f1", "fn", "fp")}
+                r[f"zoom_{side}"] = {k: z[k] for k in ("recall", "precision", "f1", "fn", "fp", "cut_off")}
         results[variant] = r
         print(f"   {json.dumps(r)}", flush=True)
 
@@ -312,7 +311,9 @@ def main() -> int:
             if f"zoom_{side}" in r:
                 z = r[f"zoom_{side}"]
                 print(f"{v} with a {side} px crop (training: {CROP_PX}): recall {z['recall']:.3f}  "
-                      f"precision {z['precision']:.3f}  F1 {z['f1']:.3f}  ({z['fn']} missed, {z['fp']} false)")
+                      f"precision {z['precision']:.3f}  F1 {z['f1']:.3f}  ({z['fn']} missed, {z['cut_off']} of them cut off by the crop; {z['fp']} false)")
+        for x in r.get("shifts", [])[1:]:
+            print(f"{v} with the crop shifted {x['shift']}: recall {x['recall']:.3f}  ({x['fn']} missed, {x['cut_off']} of them cut off; {x['fp']} false)")
     (FIXTURES / "runs" / "exp-detector-inputs.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
     return 0
 
