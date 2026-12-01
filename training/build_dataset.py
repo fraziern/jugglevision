@@ -16,7 +16,7 @@ Everything stays in fixtures-private/ (SPEC D12).
 The classes are the labeler's ball identities (SPEC 4.3: the model names each ball's color,
 so tracking gets identity from the detector); --classes ball writes one class instead.
 
-    python training/build_dataset.py --val A2 --exclude _G --preview 12
+    python training/build_dataset.py --val A2 --exclude _G1_ --exclude _G2_ --exclude _G3_ --preview 12
     python training/build_dataset.py --val A2 --classes ball
 """
 

@@ -10,7 +10,7 @@ A browser app that watches you juggle LED balls through a webcam, tracks every b
 | M1 Detection                                  | in progress: 1.1 export ✓, 1.2 pre/post-processing ✓, 1.3 detector in the app ✓; 1.4–1.5 after M4 |
 | M2 Tracking                                   | not started                                                                                       |
 | M3 Targets & hits (MVP)                       | not started                                                                                       |
-| M4 Fine-tuning (moved ahead of 1.4)           | in progress: 4.1 ball labeler ✓, 4.2 labeling ✓; 4.3 fine-tune evaluation next                    |
+| M4 Fine-tuning (moved ahead of 1.4)           | in progress: 4.1 ball labeler ✓, 4.2 labeling ✓, 4.3 fine-tune ✓; 4.4 ship the model next         |
 | M5 Practice stats & drills                    | not started                                                                                       |
 
 ## What works now
@@ -57,7 +57,7 @@ npm run format     # apply Prettier
 ```
 
 - **Dev-only shortcut:** `?clip=/fixtures-private/<file>.mp4` loads a clip from the dev server.
-- **Ball labeler (dev only):** with `npm run dev`, open `/labeler.html` to box the balls in `fixtures-private/` clips frame by frame (keys are listed on the page). Labels and frame images are saved to `fixtures-private/labels/`. `python training/build_dataset.py --val A2 --exclude _G --preview 12` turns them into a YOLO dataset in `fixtures-private/datasets/ball/`, holding out clips matching `--val` and leaving out test-only clips matching `--exclude`; see [training/README.md](training/README.md). Once `python training/train.py` has written a trial model (`fixtures-private/models/ball-416.onnx`), the labeler loads it on page load and suggests boxes on new frames, named by the color the model sees; `M` re-runs it on the current frame. Deleting a box from a frame not yet accepted that leaves one `unknown` box beside two colors names it the missing color.
+- **Ball labeler (dev only):** with `npm run dev`, open `/labeler.html` to box the balls in `fixtures-private/` clips frame by frame (keys are listed on the page). Labels and frame images are saved to `fixtures-private/labels/`. `python training/build_dataset.py --val A2 --exclude _G1_ --exclude _G2_ --exclude _G3_ --preview 12` turns them into a YOLO dataset in `fixtures-private/datasets/ball/`, holding out clips matching `--val` and leaving out test-only clips matching `--exclude`; see [training/README.md](training/README.md). Once `python training/train.py` has written a trial model (`fixtures-private/models/ball-416.onnx`), the labeler loads it on page load and suggests boxes on new frames, named by the color the model sees; `M` re-runs it on the current frame. Deleting a box from a frame not yet accepted that leaves one `unknown` box beside two colors names it the missing color.
 - **Recording test clips:** see [docs/recording-fixtures.md](docs/recording-fixtures.md). Clips go in `fixtures-private/`, which is gitignored and must never be committed.
 - **Code layout and conventions:** see [CLAUDE.md](CLAUDE.md).
 
