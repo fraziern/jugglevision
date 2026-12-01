@@ -88,11 +88,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup(models = availableModels(true)): {
+/** Starts on yolo26n-320 (the dev default is ball-416) unless told otherwise. */
+function setup(
+  models = availableModels(true),
+  startModel = 'yolo26n-320',
+): {
   controller: DetectionController;
   detector: FakeDetector;
   video: HTMLVideoElement;
   modelSelect: HTMLSelectElement;
+  backendSelect: HTMLSelectElement;
   classSelect: HTMLSelectElement;
 } {
   const modelSelect = document.createElement('select');
@@ -118,10 +123,11 @@ function setup(models = availableModels(true)): {
     '/',
     models,
   );
+  modelSelect.value = startModel;
   const video = document.createElement('video');
   Object.defineProperty(video, 'videoWidth', { value: 1920 });
   Object.defineProperty(video, 'videoHeight', { value: 1080 });
-  return { controller, detector, video, modelSelect, classSelect };
+  return { controller, detector, video, modelSelect, backendSelect, classSelect };
 }
 
 async function readyController(): Promise<ReturnType<typeof setup>> {
@@ -373,5 +379,44 @@ describe('DetectionController', () => {
       ['detect ms', '–'],
       ['balls', '–'],
     ]);
+  });
+
+  it('starts on ball-416 in dev, and runs ball-320 on WASM, chosen or fallen back to', async () => {
+    const menu = document.createElement('select');
+    new DetectionController(
+      {
+        modelSelect: menu,
+        backendSelect: document.createElement('select'),
+        classSelect: document.createElement('select'),
+      },
+      new FakeDetector(),
+      '/',
+      availableModels(true),
+    );
+    expect(menu.value).toBe('ball-416');
+    const { controller, detector } = setup(availableModels(true), 'ball-416');
+
+    // Fallback: WebGPU was asked for, WASM came up, so ball-320 replaces ball-416.
+    const configuring = controller.configure();
+    expect(detector.configs[0]?.modelUrl).toMatch(/ball-416\.onnx$/);
+    detector.inits[0]?.resolve({ ...readyInfo, backend: 'wasm', fallbackReason: 'no adapter' });
+    await flush();
+    expect(detector.configs[1]).toMatchObject({ backend: 'wasm', inputSizePx: 320 });
+    expect(detector.configs[1]?.modelUrl).toMatch(/ball-320\.onnx$/);
+    detector.inits[1]?.resolve({ ...readyInfo, backend: 'wasm' });
+    await configuring;
+    expect(controller.currentModel?.id).toBe('ball-320');
+    expect(controller.hudLines()[0]?.[1]).toBe('wasm · ball-320 (for ball-416) (fallback)');
+  });
+
+  it('WASM chosen in the menu loads the WASM variant directly', async () => {
+    const { controller, detector, backendSelect } = setup(availableModels(true), 'ball-416');
+    backendSelect.value = 'wasm';
+    const configuring = controller.configure();
+    expect(detector.configs[0]?.modelUrl).toMatch(/ball-320\.onnx$/);
+    detector.inits[0]?.resolve({ ...readyInfo, backend: 'wasm' });
+    await configuring;
+    expect(detector.configs).toHaveLength(1);
+    expect(controller.hudLines()[0]?.[1]).toBe('wasm · ball-320 (for ball-416)');
   });
 });

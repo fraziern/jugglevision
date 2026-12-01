@@ -1,4 +1,10 @@
-import type { Backend, DetectionResult, Detector, DetectorReady } from '../detect/detector';
+import type {
+  Backend,
+  DetectionResult,
+  Detector,
+  DetectorConfig,
+  DetectorReady,
+} from '../detect/detector';
 import { integratedGpuHint } from '../detect/gpuInfo';
 import { computeLetterbox } from '../detect/letterbox';
 import {
@@ -6,6 +12,7 @@ import {
   defaultModelId,
   findModel,
   isBallClass,
+  modelForBackend,
   modelUrl,
   type DetectorModel,
 } from '../detect/models';
@@ -70,9 +77,9 @@ export class DetectionController {
       const option = document.createElement('option');
       option.value = model.id;
       option.textContent = model.id;
-      option.selected = model.id === defaultModelId;
       el.modelSelect.append(option);
     }
+    el.modelSelect.value = defaultModelId(models);
     el.modelSelect.addEventListener('change', () => void this.configure());
     el.backendSelect.addEventListener('change', () => void this.configure());
     el.classSelect.addEventListener('change', () => void this.configure());
@@ -83,7 +90,8 @@ export class DetectionController {
     return this.latest?.detections ?? [];
   }
 
-  /** The selected model (whose class ids the detections use), or null when off. */
+  /** The model running (whose class ids the detections use; on WASM it may be the selected
+   * model's WASM variant), or null when off. */
   get currentModel(): DetectorModel | null {
     return this.model;
   }
@@ -99,25 +107,32 @@ export class DetectionController {
     this.ready = null;
     this.inFlight = false; // the old worker is disposed below, rejecting its request
     this.waitingVideo = null;
-    this.model = findModel(this.el.modelSelect.value, this.models) ?? null;
+    this.model = null;
+    const selected = findModel(this.el.modelSelect.value, this.models) ?? null;
     const backend = this.el.backendSelect.value;
-    if (this.model === null || !isBackend(backend)) {
+    if (selected === null || !isBackend(backend)) {
       this.detector.dispose();
       this.setStatus('off');
       return;
     }
-    this.setStatus(`loading ${this.model.id}…`);
+    let model = modelForBackend(selected, backend, this.models);
+    this.setStatus(`loading ${model.id}…`);
     try {
-      const ready = await this.detector.init({
-        modelUrl: modelUrl(this.baseUrl, this.model),
-        inputSizePx: this.model.inputSizePx,
-        backend,
-        classIds: this.el.classSelect.value === 'all' ? null : ballClassIds(this.model),
-        mergeAcrossClasses: this.model.classes === 'ballColors',
-      });
+      let ready = await this.detector.init(this.configFor(model, backend));
       if (gen !== this.configGen) return;
+      const wasmModel = modelForBackend(model, ready.backend, this.models);
+      if (wasmModel !== model) {
+        // WebGPU fell back to WASM: run the model meant for WASM instead (SPEC 1.4).
+        const { fallbackReason } = ready;
+        model = wasmModel;
+        this.setStatus(`loading ${model.id}…`);
+        ready = { ...(await this.detector.init(this.configFor(model, 'wasm'))), fallbackReason };
+        if (gen !== this.configGen) return;
+      }
+      this.model = model;
       this.ready = ready;
-      let status = `${ready.backend}${ready.gpu === null ? '' : ` (${ready.gpu})`} · ${this.model.id}`;
+      let status = `${ready.backend}${ready.gpu === null ? '' : ` (${ready.gpu})`} · ${model.id}`;
+      if (model !== selected) status += ` (for ${selected.id})`;
       if (ready.fallbackReason !== null) {
         status += ' (fallback)';
         console.warn(`Detector fell back to WASM: ${ready.fallbackReason}`);
@@ -129,6 +144,16 @@ export class DetectionController {
       if (gen !== this.configGen || err instanceof DetectorResetError) return;
       this.failed(err);
     }
+  }
+
+  private configFor(model: DetectorModel, backend: Backend): DetectorConfig {
+    return {
+      modelUrl: modelUrl(this.baseUrl, model),
+      inputSizePx: model.inputSizePx,
+      backend,
+      classIds: this.el.classSelect.value === 'all' ? null : ballClassIds(model),
+      mergeAcrossClasses: model.classes === 'ballColors',
+    };
   }
 
   /** Forgets results (e.g. on a source change or seek); late ones are dropped. */

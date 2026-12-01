@@ -15,6 +15,11 @@ export interface DetectorModel {
    * server only, so no build ships it until the weights are published (SPEC 4.4).
    */
   private?: boolean;
+  /**
+   * The model to run instead on WASM (chosen or fallen back to): same classes, smaller input.
+   * On WebGPU the input size barely changes the time, on WASM 320 is ~1.7x faster (SPEC 1.4).
+   */
+  wasmModelId?: string;
 }
 
 /** Class order of the fine-tuned ball models (training/train.py writes it to ball-<S>.json). */
@@ -34,7 +39,13 @@ export const detectorModels: readonly DetectorModel[] = [
  */
 export const privateModels: readonly DetectorModel[] = import.meta.env.DEV
   ? [
-      { id: 'ball-416', inputSizePx: 416, classes: 'ballColors', private: true },
+      {
+        id: 'ball-416',
+        inputSizePx: 416,
+        classes: 'ballColors',
+        private: true,
+        wasmModelId: 'ball-320',
+      },
       { id: 'ball-320', inputSizePx: 320, classes: 'ballColors', private: true },
     ]
   : [];
@@ -44,8 +55,25 @@ export function availableModels(dev: boolean): readonly DetectorModel[] {
   return dev ? [...detectorModels, ...privateModels] : detectorModels;
 }
 
-/** Until the step 1.4 benchmark picks one: NMS-free and the cheaper input size. */
-export const defaultModelId = 'yolo26n-320';
+/**
+ * The menu's starting model: the first private (ball) model offered (SPEC 1.4, decided
+ * 2026-12-01: ball-416, which runs ball-320 on WASM), else the pretrained NMS-free model at the
+ * cheaper input size. No ball model id is named here, so builds don't contain one.
+ */
+export function defaultModelId(models: readonly DetectorModel[] = detectorModels): string {
+  const preferred = models.find((m) => m.private === true) ?? findModel('yolo26n-320', models);
+  return preferred?.id ?? models[0]?.id ?? '';
+}
+
+/** The model to run on this backend: its WASM variant on WASM, if it has one offered. */
+export function modelForBackend(
+  model: DetectorModel,
+  backend: 'webgpu' | 'wasm',
+  models: readonly DetectorModel[],
+): DetectorModel {
+  if (backend !== 'wasm' || model.wasmModelId === undefined) return model;
+  return findModel(model.wasmModelId, models) ?? model;
+}
 
 export function findModel(
   id: string,

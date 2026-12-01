@@ -25,3 +25,4 @@ public/models/*.onnx
 
 # Machine-specific Claude notes (local paths)
 CLAUDE.local.md
+.pytest_cache/

@@ -7,16 +7,32 @@ import {
   detectorModels,
   findModel,
   isBallClass,
+  modelForBackend,
   modelUrl,
   privateModels,
 } from './models';
 
 const coco = { id: 'yolo26n-320', inputSizePx: 320, classes: 'coco' } as const;
-const ball = { id: 'ball-416', inputSizePx: 416, classes: 'ballColors', private: true } as const;
+const ball = {
+  id: 'ball-416',
+  inputSizePx: 416,
+  classes: 'ballColors',
+  private: true,
+  wasmModelId: 'ball-320',
+} as const;
 
 describe('models', () => {
-  it('the default model exists', () => {
-    expect(findModel(defaultModelId)).toBeDefined();
+  it('starts on the ball model in dev, the pretrained yolo26n-320 in a build', () => {
+    expect(defaultModelId(availableModels(true))).toBe('ball-416');
+    expect(defaultModelId(availableModels(false))).toBe('yolo26n-320');
+  });
+
+  it('runs the WASM variant of the ball model on WASM only', () => {
+    const models = availableModels(true);
+    expect(modelForBackend(ball, 'wasm', models).id).toBe('ball-320');
+    expect(modelForBackend(ball, 'webgpu', models).id).toBe('ball-416');
+    expect(modelForBackend(coco, 'wasm', models)).toBe(coco);
+    expect(modelForBackend(ball, 'wasm', [ball]).id).toBe('ball-416'); // variant not offered
   });
 
   it('lists the four exported models with their input sizes', () => {
