@@ -28,6 +28,10 @@ export interface TrackManagerOptions {
   dormantGatePx?: number;
   /** Detector rounds in a row an active track may miss before it dies. Default 10. */
   maxMissedRounds?: number;
+  /** A detection scoring below this may continue a track but not start one. Default 0.5. */
+  minBirthScore?: number;
+  /** Matched rounds that confirm a tentative track (and give it an ID). Default 3. */
+  confirmHits?: number;
   /** Below this speed, a track that missed a round goes dormant instead of dying. Default 150 px/s. */
   heldSpeedPxPerS?: number;
   /** How long a dormant track is kept. Default 5 s. */
@@ -51,6 +55,7 @@ export interface TrailPoint {
 }
 
 export interface Track {
+  /** 0 while tentative; a confirmed track keeps its ID for life. */
   readonly id: number;
   readonly status: TrackStatus;
   /** Class of the last matched detection. */
@@ -99,6 +104,8 @@ export class TrackManager {
   private readonly gatePx: number;
   private readonly dormantGatePx: number;
   private readonly maxMissedRounds: number;
+  private readonly minBirthScore: number;
+  private readonly confirmHits: number;
   private readonly heldSpeedPxPerS: number;
   private readonly dormantTimeoutSec: number;
   private readonly trailSec: number;
@@ -114,6 +121,8 @@ export class TrackManager {
     this.gatePx = opts.gatePx ?? 60;
     this.dormantGatePx = opts.dormantGatePx ?? 80;
     this.maxMissedRounds = opts.maxMissedRounds ?? 10;
+    this.minBirthScore = opts.minBirthScore ?? 0.5;
+    this.confirmHits = opts.confirmHits ?? 3;
     this.heldSpeedPxPerS = opts.heldSpeedPxPerS ?? 150;
     if (!Number.isInteger(this.maxMissedRounds))
       throw new RangeError('maxMissedRounds must be an integer');
@@ -203,12 +212,30 @@ export class TrackManager {
     const lost = candidates
       .map((t, ti) => ({ t, ti }))
       .filter(({ t, ti }) => t.status === 'active' && !matchedTrack.has(ti));
-    const free = points.map((p, pi) => ({ p, pi })).filter(({ pi }) => !matchedPoint.has(pi));
+    // A second box on a ball another detection already explains (two classes on one ball) is
+    // neither a lost track's ball nor a new one.
+    const duplicate = new Set<number>();
+    points.forEach((p, pi) => {
+      if (matchedPoint.has(pi)) return;
+      const size = Math.max(p.d.box.x2 - p.d.box.x1, p.d.box.y2 - p.d.box.y1);
+      for (const mi of matchedPoint) {
+        const m = points[mi];
+        if (m !== undefined && Math.hypot(p.xPx - m.xPx, p.yPx - m.yPx) < 0.5 * size)
+          duplicate.add(pi);
+      }
+    });
+    const free = points
+      .map((p, pi) => ({ p, pi }))
+      .filter(({ pi }) => !matchedPoint.has(pi) && !duplicate.has(pi));
     const second = assign(
       lost.map(({ t }) =>
         free.map(({ p }) => {
           const dist = Math.hypot(p.xPx - t.lastXPx, p.yPx - t.lastYPx);
-          return dist <= this.dormantGatePx ? dist : Infinity;
+          const v = t.kf.state;
+          const reachPx =
+            this.dormantGatePx +
+            Math.hypot(v.vxPxPerS, v.vyPxPerS) * Math.max(0, this.nowSec - t.lastHitSec);
+          return dist <= reachPx ? dist : Infinity;
         }),
       ),
     );
@@ -224,9 +251,18 @@ export class TrackManager {
     candidates.forEach((t, ti) => {
       if (!matchedTrack.has(ti)) this.miss(t);
     });
-    points.forEach((p, pi) => {
-      if (!matchedPoint.has(pi)) this.birth(p.xPx, p.yPx, p.d.classId, detTSec, lagSec);
-    });
+    // Strongest first, so of two boxes on one ball the better one starts the track.
+    const born: { xPx: number; yPx: number }[] = [];
+    points
+      .map((p, pi) => ({ p, pi }))
+      .sort((a, b) => b.p.d.score - a.p.d.score)
+      .forEach(({ p, pi }) => {
+        if (matchedPoint.has(pi) || duplicate.has(pi) || p.d.score < this.minBirthScore) return;
+        const size = Math.max(p.d.box.x2 - p.d.box.x1, p.d.box.y2 - p.d.box.y1);
+        if (born.some((b) => Math.hypot(p.xPx - b.xPx, p.yPx - b.yPx) < 0.5 * size)) return;
+        born.push({ xPx: p.xPx, yPx: p.yPx });
+        this.birth(p.xPx, p.yPx, p.d.classId, detTSec, lagSec);
+      });
 
     this.tracks_ = this.tracks_.filter(
       (t) =>
@@ -267,7 +303,10 @@ export class TrackManager {
     }
     t.hits++;
     t.sinceRestart = restarted ? 0 : t.sinceRestart + 1;
-    if (t.status === 'tentative' && t.hits >= 2) t.status = 'active';
+    if (t.status === 'tentative' && t.hits >= this.confirmHits) {
+      t.status = 'active';
+      t.id = this.nextId++; // only confirmed tracks use up an ID
+    }
     t.missedRounds = 0;
     t.classId = classId;
     t.lastHitSec = this.nowSec - lagSec;
@@ -334,7 +373,7 @@ export class TrackManager {
     kf.init(xPx, yPx);
     kf.predict(lagSec);
     this.tracks_.push({
-      id: this.nextId++,
+      id: 0,
       status: 'tentative',
       classId,
       kf,
@@ -365,5 +404,24 @@ function toView(t: InternalTrack): Track {
     hits: t.hits,
     missedRounds: t.missedRounds,
     trail: t.trail,
+  };
+}
+
+/**
+ * Options for a frame of the given height. The defaults suit a 720 px high frame; everything
+ * measured in pixels scales with the height, and gravity starts at about 10 frame heights per
+ * second squared (measured on the fixture clips; step 2.7 replaces it with an estimate).
+ */
+export function trackerOptionsForFrame(heightPx: number): TrackManagerOptions {
+  if (!(heightPx > 0)) throw new RangeError('heightPx must be positive');
+  const s = heightPx / 720;
+  return {
+    gatePx: 60 * s,
+    dormantGatePx: 80 * s,
+    resetRadiusPx: 12 * s,
+    holdRadiusPx: 5 * s,
+    heldSpeedPxPerS: 150 * s,
+    minBirthScore: 0.7,
+    filter: { gPxPerS2: 10 * heightPx, measurementSigmaPx: 2 * s, accelSigmaPxPerS2: 100 * s },
   };
 }

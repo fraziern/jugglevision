@@ -23,7 +23,7 @@ export function drawTracks(
   ctx.font = `${String(fontPx)}px system-ui, sans-serif`;
   ctx.textBaseline = 'bottom';
   for (const t of tracks) {
-    const color = trackColor(t.id);
+    const color = t.status === 'tentative' ? '#aaa' : trackColor(t.id);
     ctx.globalAlpha = statusAlpha[t.status];
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
@@ -40,7 +40,9 @@ export function drawTracks(
     ctx.translate(t.xPx, t.yPx - fontPx * 0.8);
     if (view.mirrored) ctx.scale(-1, 1);
     ctx.textAlign = 'center';
-    ctx.fillText(`#${String(t.id)}${t.status === 'dormant' ? ' (held)' : ''}`, 0, 0);
+    if (t.status !== 'tentative') {
+      ctx.fillText(`#${String(t.id)}${t.status === 'dormant' ? ' (held)' : ''}`, 0, 0);
+    }
     ctx.restore();
   }
   ctx.globalAlpha = 1;

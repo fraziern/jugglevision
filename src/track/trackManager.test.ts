@@ -100,14 +100,31 @@ describe('TrackManager: synthetic 3-ball cascade', () => {
 });
 
 describe('TrackManager: lifecycle', () => {
-  it('a detection starts a tentative track, a second match confirms it', () => {
+  it('a detection starts a tentative track with no ID; the third match confirms it and gives one', () => {
+    const m = new TrackManager();
+    for (let i = 0; i < 3; i++) {
+      m.advance(i / 60);
+      m.ingest(i / 60, [det(100 + i, 100)]);
+      const [t] = m.tracks;
+      expect(t?.status).toBe(i < 2 ? 'tentative' : 'active');
+      expect(t?.id).toBe(i < 2 ? 0 : 1);
+    }
+  });
+
+  it('a weak detection can continue a track but not start one', () => {
     const m = new TrackManager();
     m.advance(0);
-    m.ingest(0, [det(100, 100)]);
-    expect(m.tracks.map((t) => t.status)).toEqual(['tentative']);
-    m.advance(1 / 60);
-    m.ingest(1 / 60, [det(101, 100)]);
-    expect(m.tracks.map((t) => t.status)).toEqual(['active']);
+    m.ingest(0, [{ ...det(100, 100), score: 0.4 }]);
+    expect(m.tracks).toHaveLength(0);
+  });
+
+  it('a second box on a ball that is already matched does not start a track', () => {
+    const m = new TrackManager();
+    for (let i = 0; i < 4; i++) {
+      m.advance(i / 60);
+      m.ingest(i / 60, [det(100, 100, 0), { ...det(102, 101, 3), score: 0.8 }]);
+    }
+    expect(m.tracks).toHaveLength(1);
   });
 
   it('a tentative track that misses a round is dropped (a false positive)', () => {
@@ -178,13 +195,17 @@ describe('TrackManager: lifecycle', () => {
 
   it('two detections far apart make two tracks; ids are not reused after reset', () => {
     const m = new TrackManager();
-    m.advance(0);
-    m.ingest(0, [det(100, 100), det(500, 100)]);
+    const confirm = (): void => {
+      for (let i = 0; i < 3; i++) {
+        m.advance(i / 60);
+        m.ingest(i / 60, [det(100, 100), det(500, 100)]);
+      }
+    };
+    confirm();
     expect(m.tracks.map((t) => t.id)).toEqual([1, 2]);
     m.reset();
-    m.advance(0);
-    m.ingest(0, [det(100, 100)]);
-    expect(m.tracks.map((t) => t.id)).toEqual([3]);
+    confirm();
+    expect(m.tracks.map((t) => t.id)).toEqual([3, 4]);
   });
 
   it('keeps about trailSec of trail', () => {

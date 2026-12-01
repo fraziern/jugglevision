@@ -9,7 +9,7 @@ import { DetectionController } from './ui/detectionController';
 import { availableModels } from './detect/models';
 import { drawDetections } from './ui/detectionOverlay';
 import { drawTracks } from './ui/trackOverlay';
-import { TrackManager } from './track/trackManager';
+import { TrackManager, trackerOptionsForFrame } from './track/trackManager';
 import { Hud } from './ui/hud';
 import { Ema } from './util/ema';
 import { PlaybackControls } from './ui/playbackControls';
@@ -45,7 +45,8 @@ controls.onScrubChange = (scrubbing) => {
   else scheduler.endSeekGesture();
 };
 const frameStats = new FrameStats();
-const tracker = new TrackManager();
+let tracker = new TrackManager();
+let trackerHeightPx = 0;
 const hud = new Hud(byId('hud', HTMLPreElement));
 const detection = new DetectionController(
   {
@@ -111,6 +112,11 @@ scheduler.onFrame((frame) => {
   if (frame.discontinuity) {
     detection.clearResults();
     tracker.reset();
+  }
+  const heightPx = activeSource?.video.videoHeight ?? 0;
+  if (heightPx > 0 && heightPx !== trackerHeightPx) {
+    trackerHeightPx = heightPx; // pixel gates and gravity scale with the frame
+    tracker = new TrackManager(trackerOptionsForFrame(heightPx));
   }
   tracker.advance(frame.mediaTimeSec);
   if (activeSource !== null) {
