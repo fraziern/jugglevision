@@ -1,0 +1,208 @@
+import { describe, expect, it } from 'vitest';
+import { generateCascade, observe } from '../../test/synth/cascade';
+import type { Detection } from '../detect/types';
+import { TrackManager } from './trackManager';
+
+const radiusPx = 10;
+
+function det(xPx: number, yPx: number, classId = 0): Detection {
+  return { box: { x1: xPx - 10, y1: yPx - 10, x2: xPx + 10, y2: yPx + 10 }, score: 0.9, classId };
+}
+
+interface RunOptions {
+  dropProb: number;
+  noiseSigmaPx: number;
+  everyFrames: number;
+  /** Frames between a frame and its detection result. */
+  latencyFrames: number;
+  durationSec: number;
+  seed: number;
+}
+
+/** Runs a cascade through the manager; returns the track id each ball had on each confirmed frame. */
+function run(opts: Partial<RunOptions> = {}): {
+  ids: Map<number, Set<number>>;
+  confirmed: number[];
+  issued: number;
+} {
+  const o: RunOptions = {
+    dropProb: 0.3,
+    noiseSigmaPx: 2,
+    everyFrames: 1,
+    latencyFrames: 0,
+    durationSec: 30,
+    seed: 4,
+    ...opts,
+  };
+  const cascade = generateCascade({ durationSec: o.durationSec, fps: 60 });
+  const dets = observe(cascade.frames, o);
+  const mgr = new TrackManager();
+  const ids = new Map<number, Set<number>>();
+  const confirmed: number[] = [];
+  let issued = 0;
+  const warmupFrames = 120; // 2 s: births and the first catch happen here
+  cascade.frames.forEach((frame, i) => {
+    mgr.advance(frame.tSec);
+    const arriving = i - o.latencyFrames;
+    const arrived = arriving >= 0 ? dets[arriving] : undefined;
+    // A frame without a detection round is not a round: an empty result is only a real miss
+    // when the detector ran, which `observe` encodes as an empty array on skipped frames.
+    if (arrived !== undefined && arriving % o.everyFrames === 0) {
+      mgr.ingest(cascade.frames[arriving]?.tSec ?? frame.tSec, arrived);
+    }
+    if (i < warmupFrames) return;
+    const active = mgr.tracks.filter((t) => t.status !== 'tentative');
+    confirmed.push(active.length);
+    issued = Math.max(issued, ...mgr.tracks.map((t) => t.id));
+    for (const ball of frame.balls) {
+      // The track nearest this ball, if it is close enough to be its own.
+      let best: { id: number; d: number } | null = null;
+      for (const t of active) {
+        const d = Math.hypot(t.xPx - ball.xPx, t.yPx - ball.yPx);
+        if (d < 25 && (best === null || d < best.d)) best = { id: t.id, d };
+      }
+      if (best === null) continue;
+      // Balls that touch or cross are ambiguous for a nearest-track check: skip those frames.
+      const alone = frame.balls.every(
+        (o) => o.id === ball.id || Math.hypot(o.xPx - ball.xPx, o.yPx - ball.yPx) > 2 * radiusPx,
+      );
+      if (!alone) continue;
+      const set = ids.get(ball.id) ?? new Set<number>();
+      set.add(best.id);
+      ids.set(ball.id, set);
+    }
+  });
+  return { ids, confirmed, issued };
+}
+
+describe('TrackManager: synthetic 3-ball cascade', () => {
+  it('keeps 3 stable IDs with 30% dropped detections', () => {
+    const { ids, confirmed } = run();
+    for (const id of [0, 1, 2]) expect(ids.get(id)?.size).toBe(1);
+    expect(new Set([...ids.values()].map((s) => [...s][0])).size).toBe(3);
+    expect(confirmed.every((n) => n === 3)).toBe(true);
+  });
+
+  it('does not lose tracks when every detection arrives 3 frames late', () => {
+    // Identity at the exact crossing of two balls is a coin flip without color (SPEC 2.6), so
+    // this checks that no track is lost and re-born (a new ID) instead.
+    const { issued, confirmed } = run({ latencyFrames: 3 });
+    expect(issued).toBeLessThanOrEqual(4);
+    expect(confirmed.filter((n) => n === 3).length / confirmed.length).toBeGreaterThan(0.95);
+  });
+
+  it('works for several seeds', () => {
+    for (const seed of [1, 2, 3, 5, 8]) {
+      const { ids } = run({ seed, durationSec: 20 });
+      for (const id of [0, 1, 2]) expect(ids.get(id)?.size).toBe(1);
+    }
+  });
+});
+
+describe('TrackManager: lifecycle', () => {
+  it('a detection starts a tentative track, a second match confirms it', () => {
+    const m = new TrackManager();
+    m.advance(0);
+    m.ingest(0, [det(100, 100)]);
+    expect(m.tracks.map((t) => t.status)).toEqual(['tentative']);
+    m.advance(1 / 60);
+    m.ingest(1 / 60, [det(101, 100)]);
+    expect(m.tracks.map((t) => t.status)).toEqual(['active']);
+  });
+
+  it('a tentative track that misses a round is dropped (a false positive)', () => {
+    const m = new TrackManager();
+    m.advance(0);
+    m.ingest(0, [det(100, 100)]);
+    m.advance(1 / 60);
+    m.ingest(1 / 60, []);
+    expect(m.tracks).toHaveLength(0);
+  });
+
+  it('a fast active track dies after maxMissedRounds misses', () => {
+    const m = new TrackManager({ maxMissedRounds: 3 });
+    let t = 0;
+    // moving fast upward: 10 px per frame
+    for (let i = 0; i < 4; i++, t += 1 / 60) {
+      m.advance(t);
+      m.ingest(t, [det(100, 400 - 10 * i)]);
+    }
+    expect(m.tracks).toHaveLength(1);
+    for (let i = 0; i < 3; i++) {
+      t += 1 / 60;
+      m.advance(t);
+      m.ingest(t, []);
+      expect(m.tracks).toHaveLength(i < 2 ? 1 : 0);
+    }
+  });
+
+  it('a slow track goes dormant, holds its place, and wakes up on a detection nearby', () => {
+    const m = new TrackManager();
+    let t = 0;
+    for (let i = 0; i < 15; i++, t += 1 / 60) {
+      m.advance(t);
+      m.ingest(t, [det(300, 500)]);
+    }
+    const id = m.tracks[0]?.id;
+    t += 1 / 60;
+    m.advance(t);
+    m.ingest(t, []);
+    expect(m.tracks[0]?.status).toBe('dormant');
+    const before = m.tracks[0];
+    for (let i = 0; i < 60; i++) {
+      t += 1 / 60;
+      m.advance(t);
+    }
+    expect(m.tracks[0]?.xPx).toBeCloseTo(before?.xPx ?? 0, 9);
+    expect(m.tracks[0]?.yPx).toBeCloseTo(before?.yPx ?? 0, 9);
+    m.ingest(t, [det(330, 480)]);
+    expect(m.tracks).toHaveLength(1);
+    expect(m.tracks[0]?.id).toBe(id);
+    expect(m.tracks[0]?.status).toBe('active');
+  });
+
+  it('a dormant track is removed after the timeout', () => {
+    const m = new TrackManager({ dormantTimeoutSec: 1 });
+    m.advance(0);
+    m.ingest(0, [det(300, 500)]);
+    m.advance(1 / 60);
+    m.ingest(1 / 60, [det(300, 500)]);
+    m.advance(2 / 60);
+    m.ingest(2 / 60, []);
+    expect(m.tracks[0]?.status).toBe('dormant');
+    m.advance(3);
+    m.ingest(3, []);
+    expect(m.tracks).toHaveLength(0);
+  });
+
+  it('two detections far apart make two tracks; ids are not reused after reset', () => {
+    const m = new TrackManager();
+    m.advance(0);
+    m.ingest(0, [det(100, 100), det(500, 100)]);
+    expect(m.tracks.map((t) => t.id)).toEqual([1, 2]);
+    m.reset();
+    m.advance(0);
+    m.ingest(0, [det(100, 100)]);
+    expect(m.tracks.map((t) => t.id)).toEqual([3]);
+  });
+
+  it('keeps about trailSec of trail', () => {
+    const m = new TrackManager({ trailSec: 0.5 });
+    for (let i = 0; i < 120; i++) {
+      m.advance(i / 60);
+      m.ingest(i / 60, [det(100, 100)]);
+    }
+    const trail = m.tracks[0]?.trail ?? [];
+    expect(trail.length).toBeGreaterThan(25);
+    expect(trail.length).toBeLessThanOrEqual(32);
+  });
+
+  it('rejects time going backwards and bad options', () => {
+    const m = new TrackManager();
+    m.advance(1);
+    expect(() => {
+      m.advance(0.5);
+    }).toThrow(RangeError);
+    expect(() => new TrackManager({ gatePx: 0 })).toThrow(RangeError);
+  });
+});

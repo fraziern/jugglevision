@@ -1,0 +1,364 @@
+/**
+ * Detector-only track manager (SPEC 2.3). Pure: no DOM, no clock; time is the frame's
+ * `mediaTime` in seconds.
+ *
+ * Two calls drive it, in time order:
+ * - `advance(tSec)` moves every track to the frame at `tSec` (called for each presented frame);
+ * - `ingest(detTSec, detections)` is one detector round, for the frame at `detTSec`, which may
+ *   be a few frames older than the manager's current time (inference latency).
+ *
+ * Lifecycle: a detection that matches nothing starts a *tentative* track; a second matched round
+ * confirms it (*active*); a tentative track that misses a round is dropped. An active track that
+ * misses `maxMissedRounds` rounds in a row dies. An active track that misses a round while slow
+ * (a ball resting in a hand, where a gravity model is wrong) turns *dormant*: it stops moving and
+ * waits up to `dormantTimeoutSec`, and re-activates when a detection appears within
+ * `dormantGatePx` of it, plus 900 px/s of the time it was unseen, up to 0.4 s (it may have been thrown). Association is the Hungarian algorithm on the distance between each
+ * detection and the track's position at the detection's time, gated by `gatePx`.
+ */
+import type { Detection } from '../detect/types';
+import { assign } from './hungarian';
+import { GravityKalman, type GravityKalmanOptions } from './gravityKalman';
+
+export type TrackStatus = 'tentative' | 'active' | 'dormant';
+
+export interface TrackManagerOptions {
+  /** Max distance between a detection and a track's predicted position. Default 60 px. */
+  gatePx?: number;
+  /** Same gate for a dormant track. Default 80 px. */
+  dormantGatePx?: number;
+  /** Detector rounds in a row an active track may miss before it dies. Default 10. */
+  maxMissedRounds?: number;
+  /** Below this speed, a missed active track goes dormant instead of dying. Default 150 px/s. */
+  heldSpeedPxPerS?: number;
+  /** How long a dormant track is kept. Default 5 s. */
+  dormantTimeoutSec?: number;
+  /** A track whose detections stay within this radius for `holdWindowSec` is held. Default 5 px. */
+  holdRadiusPx?: number;
+  /** A matched detection farther than this from the prediction means the motion model broke (a throw, a catch): the filter restarts on it. Default 12 px. */
+  resetRadiusPx?: number;
+  /** See `holdRadiusPx`. Default 0.15 s. */
+  holdWindowSec?: number;
+  /** Seconds of positions kept in a track's trail. Default 1 s. */
+  trailSec?: number;
+  /** Options of every track's filter. */
+  filter?: GravityKalmanOptions;
+}
+
+export interface TrailPoint {
+  tSec: number;
+  xPx: number;
+  yPx: number;
+}
+
+export interface Track {
+  readonly id: number;
+  readonly status: TrackStatus;
+  /** Class of the last matched detection. */
+  readonly classId: number;
+  readonly xPx: number;
+  readonly yPx: number;
+  readonly vxPxPerS: number;
+  readonly vyPxPerS: number;
+  /** Detector rounds that matched this track. */
+  readonly hits: number;
+  /** Rounds missed in a row. */
+  readonly missedRounds: number;
+  /** Filtered positions at the last frames. */
+  readonly trail: readonly TrailPoint[];
+}
+
+interface InternalTrack {
+  id: number;
+  status: TrackStatus | 'dead';
+  classId: number;
+  kf: GravityKalman;
+  /** Time the filter state is at. */
+  tSec: number;
+  /** Time of the last matched detection (frozen state's time when dormant). */
+  lastHitSec: number;
+  hits: number;
+  missedRounds: number;
+  trail: TrailPoint[];
+  /** Matched detections of the last `holdWindowSec`, to tell a ball at rest in a hand. */
+  recent: TrailPoint[];
+  /** At rest: the free-flight model is switched off. */
+  held: boolean;
+  /** Matched rounds since the filter last restarted: its velocity is unknown at first, so the
+   * prediction is poor and a large miss then does not mean the model broke. */
+  sinceRestart: number;
+  /** Last matched detection. */
+  lastXPx: number;
+  lastYPx: number;
+}
+
+function centerOf(d: Detection): { xPx: number; yPx: number } {
+  return { xPx: (d.box.x1 + d.box.x2) / 2, yPx: (d.box.y1 + d.box.y2) / 2 };
+}
+
+export class TrackManager {
+  private readonly gatePx: number;
+  private readonly dormantGatePx: number;
+  private readonly maxMissedRounds: number;
+  private readonly heldSpeedPxPerS: number;
+  private readonly dormantTimeoutSec: number;
+  private readonly trailSec: number;
+  private readonly holdRadiusPx: number;
+  private readonly holdWindowSec: number;
+  private readonly resetRadiusPx: number;
+  private readonly filterOptions: GravityKalmanOptions;
+  private tracks_: InternalTrack[] = [];
+  private nextId = 1;
+  private nowSec = Number.NEGATIVE_INFINITY;
+
+  constructor(opts: TrackManagerOptions = {}) {
+    this.gatePx = opts.gatePx ?? 60;
+    this.dormantGatePx = opts.dormantGatePx ?? 80;
+    this.maxMissedRounds = opts.maxMissedRounds ?? 10;
+    this.heldSpeedPxPerS = opts.heldSpeedPxPerS ?? 150;
+    this.dormantTimeoutSec = opts.dormantTimeoutSec ?? 5;
+    this.trailSec = opts.trailSec ?? 1;
+    this.holdRadiusPx = opts.holdRadiusPx ?? 5;
+    this.holdWindowSec = opts.holdWindowSec ?? 0.15;
+    this.resetRadiusPx = opts.resetRadiusPx ?? 12;
+    this.filterOptions = opts.filter ?? {};
+    for (const [name, value] of [
+      ['gatePx', this.gatePx],
+      ['dormantGatePx', this.dormantGatePx],
+      ['maxMissedRounds', this.maxMissedRounds],
+      ['heldSpeedPxPerS', this.heldSpeedPxPerS],
+      ['dormantTimeoutSec', this.dormantTimeoutSec],
+      ['trailSec', this.trailSec],
+      ['holdRadiusPx', this.holdRadiusPx],
+      ['holdWindowSec', this.holdWindowSec],
+    ] as const) {
+      if (!(value > 0) || !Number.isFinite(value)) throw new RangeError(`${name} must be positive`);
+    }
+  }
+
+  /** Confirmed tracks (active and dormant) first by id, then tentative ones. */
+  get tracks(): readonly Track[] {
+    return this.tracks_.map(toView).sort((a, b) => a.id - b.id);
+  }
+
+  /** Forget every track (a seek, a source switch). IDs keep counting up. */
+  reset(): void {
+    this.tracks_ = [];
+    this.nowSec = Number.NEGATIVE_INFINITY;
+  }
+
+  /** Move the active and tentative tracks to the frame at `tSec` and extend their trails. */
+  advance(tSec: number): void {
+    if (!Number.isFinite(tSec)) throw new RangeError('tSec must be finite');
+    if (tSec < this.nowSec) throw new RangeError('advance must go forward in time; use reset()');
+    this.nowSec = tSec;
+    for (const t of this.tracks_) {
+      if (t.status !== 'dormant') {
+        t.kf.predict(tSec - t.tSec, !t.held);
+        t.tSec = tSec;
+      }
+      const s = t.kf.state;
+      t.trail.push({ tSec, xPx: s.xPx, yPx: s.yPx });
+      while (t.trail.length > 1 && tSec - (t.trail[0]?.tSec ?? tSec) > this.trailSec) {
+        t.trail.shift();
+      }
+    }
+  }
+
+  /** One detector round for the frame at `detTSec` (≤ the current time). */
+  ingest(detTSec: number, detections: readonly Detection[]): void {
+    if (!Number.isFinite(detTSec)) throw new RangeError('detTSec must be finite');
+    if (this.nowSec === Number.NEGATIVE_INFINITY) this.nowSec = detTSec;
+    const lagSec = Math.max(0, this.nowSec - detTSec);
+    const points = detections.map((d) => ({ d, ...centerOf(d) }));
+
+    // Candidates: every track; a dormant one sits where it froze.
+    const candidates = this.tracks_;
+    const cost = candidates.map((t) => {
+      const at = t.status === 'dormant' ? t.kf.state : t.kf.meanAt(-lagSec, !t.held);
+      const gate = t.status === 'dormant' ? this.dormantGate(t) : this.gatePx;
+      return points.map((p) => {
+        const dist = Math.hypot(p.xPx - at.xPx, p.yPx - at.yPx);
+        return dist <= gate ? dist : Infinity;
+      });
+    });
+    const matches = assign(cost);
+    const matchedTrack = new Set<number>();
+    const matchedPoint = new Set<number>();
+    for (const [ti, pi] of matches) {
+      const t = candidates[ti];
+      const p = points[pi];
+      if (t === undefined || p === undefined) continue;
+      matchedTrack.add(ti);
+      matchedPoint.add(pi);
+      this.hit(t, p.xPx, p.yPx, p.d.classId, lagSec);
+    }
+
+    // Second chance: an active track that found nothing near its prediction (it was caught, or
+    // thrown, while the detector missed it) may pick up a leftover detection near where it was
+    // last seen. This is what keeps an ID across a catch.
+    const lost = candidates
+      .map((t, ti) => ({ t, ti }))
+      .filter(({ t, ti }) => t.status === 'active' && !matchedTrack.has(ti));
+    const free = points.map((p, pi) => ({ p, pi })).filter(({ pi }) => !matchedPoint.has(pi));
+    const second = assign(
+      lost.map(({ t }) =>
+        free.map(({ p }) => {
+          const dist = Math.hypot(p.xPx - t.lastXPx, p.yPx - t.lastYPx);
+          return dist <= this.dormantGatePx ? dist : Infinity;
+        }),
+      ),
+    );
+    for (const [li, fi] of second) {
+      const l = lost[li];
+      const f = free[fi];
+      if (l === undefined || f === undefined) continue;
+      matchedTrack.add(l.ti);
+      matchedPoint.add(f.pi);
+      this.hit(l.t, f.p.xPx, f.p.yPx, f.p.d.classId, lagSec, true);
+    }
+
+    candidates.forEach((t, ti) => {
+      if (!matchedTrack.has(ti)) this.miss(t);
+    });
+    points.forEach((p, pi) => {
+      if (!matchedPoint.has(pi)) this.birth(p.xPx, p.yPx, p.d.classId, detTSec, lagSec);
+    });
+
+    this.tracks_ = this.tracks_.filter(
+      (t) =>
+        t.status !== 'dead' &&
+        !(t.status === 'dormant' && this.nowSec - t.lastHitSec > this.dormantTimeoutSec),
+    );
+  }
+
+  private hit(
+    t: InternalTrack,
+    xPx: number,
+    yPx: number,
+    classId: number,
+    lagSec: number,
+    restart = false,
+  ): void {
+    let restarted = false;
+    if (t.status === 'dormant') {
+      // The ball moved while unseen: restart the filter at the detection, at the current time.
+      t.kf.init(xPx, yPx);
+      t.recent = [];
+      t.held = false;
+      restarted = true;
+      t.tSec = this.nowSec;
+      t.status = 'active';
+    } else if (
+      restart ||
+      (t.sinceRestart >= 3 && this.pastDistance(t, xPx, yPx, lagSec) > this.resetRadiusPx)
+    ) {
+      // A throw or a catch (or a hand that moved): the current motion model no longer
+      // holds, so restart the filter on the detection and advance it by the lag.
+      this.restartFilter(t, xPx, yPx, lagSec);
+      restarted = true;
+      t.recent = [];
+      t.held = false;
+    } else {
+      t.kf.updateDelayed(xPx, yPx, lagSec, undefined, !t.held);
+    }
+    t.hits++;
+    t.sinceRestart = restarted ? 0 : t.sinceRestart + 1;
+    if (t.status === 'tentative' && t.hits >= 2) t.status = 'active';
+    t.missedRounds = 0;
+    t.classId = classId;
+    t.lastHitSec = this.nowSec - lagSec;
+    t.lastXPx = xPx;
+    t.lastYPx = yPx;
+    this.updateHeld(t, xPx, yPx);
+  }
+
+  /** A dormant ball may have been thrown: its gate grows with the time unseen (capped). */
+  private dormantGate(t: InternalTrack): number {
+    const ageSec = Math.min(Math.max(0, this.nowSec - t.lastHitSec), 0.4);
+    return this.dormantGatePx + 900 * ageSec;
+  }
+
+  /**
+   * Restart a track's filter on a detection from `lagSec` ago (the motion model just broke, so
+   * its velocity is unknown again), then advance it to now. A velocity guessed from the last
+   * detection was tried and made ID swaps worse.
+   */
+  private restartFilter(t: InternalTrack, xPx: number, yPx: number, lagSec: number): void {
+    t.kf.init(xPx, yPx);
+    t.kf.predict(lagSec);
+  }
+
+  private pastDistance(t: InternalTrack, xPx: number, yPx: number, lagSec: number): number {
+    const at = t.kf.meanAt(-lagSec, !t.held);
+    return Math.hypot(xPx - at.xPx, yPx - at.yPx);
+  }
+
+  /** A ball whose detections stay put for the hold window is resting in a hand. */
+  private updateHeld(t: InternalTrack, xPx: number, yPx: number): void {
+    t.recent.push({ tSec: t.lastHitSec, xPx, yPx });
+    while (t.recent.length > 2 && t.lastHitSec - (t.recent[1]?.tSec ?? 0) >= this.holdWindowSec) {
+      t.recent.shift();
+    }
+    const first = t.recent[0];
+    const spanSec = first === undefined ? 0 : t.lastHitSec - first.tSec;
+    const n = t.recent.length;
+    const cx = t.recent.reduce((s, p) => s + p.xPx, 0) / n;
+    const cy = t.recent.reduce((s, p) => s + p.yPx, 0) / n;
+    t.held =
+      spanSec >= this.holdWindowSec &&
+      t.recent.every((p) => Math.hypot(p.xPx - cx, p.yPx - cy) <= this.holdRadiusPx);
+  }
+
+  private miss(t: InternalTrack): void {
+    t.missedRounds++;
+    if (t.status === 'tentative') {
+      t.status = 'dead';
+      return;
+    }
+    if (t.status !== 'active') return;
+    const s = t.kf.state;
+    if (t.held || Math.hypot(s.vxPxPerS, s.vyPxPerS) < this.heldSpeedPxPerS) {
+      t.status = 'dormant';
+    } else if (t.missedRounds >= this.maxMissedRounds) {
+      t.status = 'dead';
+    }
+  }
+
+  private birth(xPx: number, yPx: number, classId: number, detTSec: number, lagSec: number): void {
+    const kf = new GravityKalman(this.filterOptions);
+    kf.init(xPx, yPx);
+    kf.predict(lagSec);
+    this.tracks_.push({
+      id: this.nextId++,
+      status: 'tentative',
+      classId,
+      kf,
+      tSec: this.nowSec,
+      lastHitSec: detTSec,
+      hits: 1,
+      missedRounds: 0,
+      trail: [],
+      recent: [],
+      held: false,
+      sinceRestart: 0,
+      lastXPx: xPx,
+      lastYPx: yPx,
+    });
+  }
+}
+
+function toView(t: InternalTrack): Track {
+  const s = t.kf.state;
+  return {
+    id: t.id,
+    status: t.status === 'dead' ? 'dormant' : t.status, // dead tracks are removed before anyone sees them
+    classId: t.classId,
+    xPx: s.xPx,
+    yPx: s.yPx,
+    vxPxPerS: s.vxPxPerS,
+    vyPxPerS: s.vyPxPerS,
+    hits: t.hits,
+    missedRounds: t.missedRounds,
+    trail: t.trail,
+  };
+}

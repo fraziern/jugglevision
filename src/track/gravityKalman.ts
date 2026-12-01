@@ -108,12 +108,15 @@ export class GravityKalman {
     this.y = { pos: yPx, vel: vyPxPerS ?? 0, pp: this.rPx2, pv: 0, vv };
   }
 
-  /** Advance the state by `dtSec` (>= 0). */
-  predict(dtSec: number): void {
+  /**
+   * Advance the state by `dtSec` (>= 0). `gravity: false` is for a ball resting in a hand, where
+   * the free-flight model is wrong.
+   */
+  predict(dtSec: number, gravity = true): void {
     const { x, y } = this.require();
     requireNumber('dtSec', dtSec, true);
     this.x = predictAxis(x, dtSec, 0, this.q);
-    this.y = predictAxis(y, dtSec, this.gPxPerS2, this.q);
+    this.y = predictAxis(y, dtSec, gravity ? this.gPxPerS2 : 0, this.q);
   }
 
   /** Correct with a measured center; `sigmaPx` overrides the default measurement noise. */
@@ -144,6 +147,39 @@ export class GravityKalman {
     const px = predictAxis(x, horizonSec, 0, this.q);
     const py = predictAxis(y, horizonSec, this.gPxPerS2, this.q);
     return { xPx: px.pos, yPx: py.pos, vxPxPerS: px.vel, vyPxPerS: py.vel };
+  }
+
+  /**
+   * Where the ball was (negative `horizonSec`) or will be, mean only, without changing the
+   * filter. Free flight is exactly invertible, so this is how a late detection is compared
+   * with the track at the time of its frame.
+   */
+  meanAt(horizonSec: number, gravity = true): { xPx: number; yPx: number } {
+    const { x, y } = this.require();
+    if (!Number.isFinite(horizonSec)) throw new RangeError('horizonSec must be finite');
+    return {
+      xPx: x.pos + x.vel * horizonSec,
+      yPx: y.pos + y.vel * horizonSec + 0.5 * (gravity ? this.gPxPerS2 : 0) * horizonSec ** 2,
+    };
+  }
+
+  /**
+   * Correct with a measurement of the ball's center `lagSec` ago (a detection result that
+   * arrives after its frame). The innovation is taken against the position the filter had then
+   * and applied now, with the measurement variance inflated by the velocity uncertainty over
+   * the lag. An approximation that is close for small lags (a few frames).
+   */
+  updateDelayed(xPx: number, yPx: number, lagSec: number, sigmaPx?: number, gravity = true): void {
+    const { x, y } = this.require();
+    requireNumber('lagSec', lagSec, true);
+    requireNumber('xPx', Math.abs(xPx), true);
+    requireNumber('yPx', Math.abs(yPx), true);
+    const past = this.meanAt(-lagSec, gravity);
+    const base = sigmaPx === undefined ? this.rPx2 : requireNumber('sigmaPx', sigmaPx) ** 2;
+    const lag2 = lagSec * lagSec;
+    // The measurement, moved forward by the model's displacement over the lag.
+    this.x = updateAxis(x, xPx + (x.pos - past.xPx), base + lag2 * x.vv);
+    this.y = updateAxis(y, yPx + (y.pos - past.yPx), base + lag2 * y.vv);
   }
 
   private require(): { x: Axis; y: Axis } {

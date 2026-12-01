@@ -99,6 +99,13 @@ export class DetectionController {
     return this.model;
   }
 
+  /** The latest detections that are balls (what the tracker takes, even in the debug "all classes" mode). */
+  get ballDetections(): readonly Detection[] {
+    const model = this.model;
+    if (model === null) return [];
+    return this.detections.filter((d) => isBallClass(model, d.classId));
+  }
+
   /** The mediaTimeSec of the frame the latest result was computed on (it trails the frame on screen), or null. */
   get latestMediaTimeSec(): number | null {
     return this.latest?.mediaTimeSec ?? null;

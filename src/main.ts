@@ -8,6 +8,8 @@ import { drawDebugMarker } from './ui/debugMarker';
 import { DetectionController } from './ui/detectionController';
 import { availableModels } from './detect/models';
 import { drawDetections } from './ui/detectionOverlay';
+import { drawTracks } from './ui/trackOverlay';
+import { TrackManager } from './track/trackManager';
 import { Hud } from './ui/hud';
 import { Ema } from './util/ema';
 import { PlaybackControls } from './ui/playbackControls';
@@ -43,6 +45,7 @@ controls.onScrubChange = (scrubbing) => {
   else scheduler.endSeekGesture();
 };
 const frameStats = new FrameStats();
+const tracker = new TrackManager();
 const hud = new Hud(byId('hud', HTMLPreElement));
 const detection = new DetectionController(
   {
@@ -79,7 +82,12 @@ markerToggle.addEventListener('change', () => {
 videoCanvas.addOverlay((ctx, view) => {
   drawDetections(ctx, view, detection.detections, detection.currentModel);
 });
+videoCanvas.addOverlay((ctx, view) => {
+  drawTracks(ctx, view, tracker.tracks);
+});
 detection.onResult = () => {
+  const tSec = detection.latestMediaTimeSec;
+  if (tSec !== null) tracker.ingest(tSec, detection.ballDetections);
   // A paused frame isn't redrawn by the frame loop, so show its boxes now.
   if (activeSource?.video.paused === true) videoCanvas.draw();
 };
@@ -100,7 +108,11 @@ void detection.configure();
 scheduler.onFrame((frame) => {
   const startMs = performance.now();
   // Boxes from before a seek/loop belong to another moment: drop them.
-  if (frame.discontinuity) detection.clearResults();
+  if (frame.discontinuity) {
+    detection.clearResults();
+    tracker.reset();
+  }
+  tracker.advance(frame.mediaTimeSec);
   if (activeSource !== null) {
     detection.onFrame(activeSource.video, frame.mediaTimeSec, frame.discontinuity);
   }
@@ -124,6 +136,9 @@ function updateHud(mediaTimeSec: number, frameIndex: number | null): void {
   hud.set('frame cpu', Number.isNaN(frameCpuMs.value) ? '–' : `${frameCpuMs.value.toFixed(2)} ms`);
   hud.set('t', `${mediaTimeSec.toFixed(3)} s`);
   hud.set('frame', frameIndex === null ? '–' : `#${String(frameIndex)}`);
+  const live = tracker.tracks.filter((t) => t.status === 'active');
+  const held = tracker.tracks.filter((t) => t.status === 'dormant');
+  hud.set('tracks', `${String(live.length)} active, ${String(held.length)} held`);
   for (const [label, value] of detection.hudLines()) hud.set(label, value);
 }
 
@@ -176,6 +191,7 @@ function deactivate(): void {
   frameStats.reset();
   frameCpuMs.reset();
   detection.clearResults();
+  tracker.reset();
   hud.clear();
 }
 
