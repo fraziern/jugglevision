@@ -230,6 +230,37 @@ describe('mergeDetections', () => {
       expect(merged).toEqual([b('red', 130, 100, 150, 120), b('unknown', 105, 100, 125, 120)]);
     });
 
+    it('takes a same-color detection beyond reach (within the cap) before a nearer unknown', () => {
+      const red = b('red', 100, 100, 120, 120); // reach 60
+      const merged = mergeDetections(
+        [red],
+        [det(105, 100, 125, 120, 'unknown'), det(300, 100, 320, 120, 'red')],
+        J,
+      );
+      expect(merged).toEqual([b('red', 300, 100, 320, 120), b('unknown', 105, 100, 125, 120)]);
+    });
+
+    it("trusts the model's color over position: a box can move onto a neighbor's ball", () => {
+      const red = b('red', 100, 100, 120, 120);
+      const unknown = b('unknown', 150, 100, 170, 120);
+      const merged = mergeDetections(
+        [red, unknown],
+        [det(102, 100, 122, 120, 'unknown'), det(152, 100, 172, 120, 'red')],
+        J,
+      );
+      expect(merged).toEqual([b('red', 152, 100, 172, 120), b('unknown', 102, 100, 122, 120)]);
+    });
+
+    it('gives a color to only the first of two unknown boxes matched to it', () => {
+      const current = [b('unknown', 100, 100, 120, 120), b('unknown', 500, 100, 520, 120)];
+      const merged = mergeDetections(
+        current,
+        [det(502, 100, 522, 120, 'green'), det(102, 100, 122, 120, 'green')],
+        J,
+      );
+      expect(merged).toEqual([b('green', 102, 100, 122, 120), b('unknown', 502, 100, 522, 120)]);
+    });
+
     it('never gives a color to two boxes', () => {
       const red = b('red', 100, 100, 120, 120);
       // A red detection out of the red box's reach and jump cap: added, but not as red.

@@ -158,17 +158,20 @@ function conflicting(a: BallId, b: BallId): boolean {
 
 /**
  * Combines model detections with the boxes already on a frame (carried over, or the user's).
- * Each existing box takes the nearest unclaimed detection within its reach (twice its larger
- * side, at least minReachPx, between centers): the detection's position with the box's ball.
- * Then boxes still unmatched take the nearest leftover detection within maxJumpPx: a fast ball
- * can outrun a carried-over guess, and a stale box plus a duplicate model box is worse. The
- * cap keeps a false positive elsewhere in the frame from taking a missed ball's identity.
- * A box and a detection with different known colors never match, and in each pass a
- * detection of the box's own color is taken before nearer 'unknown' ones. Boxes left over
- * stay as they are (the model may have missed a ball). A matched 'unknown' box, then each
- * leftover detection (added as a new box), takes the model's color unless a box on the
- * frame already has it, else 'unknown': each color is one ball. Existing boxes keep their
- * indices; new ones are appended.
+ * A matched box moves to its detection's position. Matching is greedy, nearest first (between
+ * centers), in three passes, each over the boxes and detections still unmatched:
+ * 1. A box and a detection of the same known color, within maxJumpPx. The model's color
+ *    outranks distance, so a box can move onto a neighbor's spot if that ball is its color.
+ * 2. Within the box's reach (twice its larger side, at least minReachPx).
+ * 3. Within maxJumpPx: a fast ball can outrun a carried-over guess, and a stale box plus a
+ *    duplicate model box is worse. The cap keeps a false positive elsewhere in the frame
+ *    from taking a missed ball's identity.
+ * A box and a detection with different known colors never match. Boxes left unmatched stay
+ * as they are (the model may have missed a ball); detections left over are appended as new
+ * boxes. Colors: a known box keeps its own. A matched 'unknown' box (in box order), then each
+ * new box (in detection order, which is by score), takes the model's color unless a box on
+ * the frame already has it, else 'unknown': each color is one ball. Existing boxes keep
+ * their indices.
  */
 export function mergeDetections(
   current: readonly LabelBox[],
@@ -177,44 +180,38 @@ export function mergeDetections(
   minReachPx = 60,
 ): LabelBox[] {
   const center = (b: Box): [number, number] => [(b.x1 + b.x2) / 2, (b.y1 + b.y2) / 2];
-  type Pair = { i: number; j: number; d: number; same: boolean };
-  const pairs: Pair[] = [];
-  current.forEach((box, i) => {
-    const [cx, cy] = center(box);
-    const reach = Math.max(minReachPx, 2 * Math.max(box.x2 - box.x1, box.y2 - box.y1));
-    detected.forEach((det, j) => {
-      const [dx, dy] = center(det);
-      const d = Math.hypot(dx - cx, dy - cy);
-      if (d <= reach && !conflicting(box.ball, det.ball)) {
-        pairs.push({ i, j, d, same: box.ball !== 'unknown' && box.ball === det.ball });
-      }
-    });
-  });
   const matchOf = new Map<number, number>(); // current index -> detection index
   const claimed = new Set<number>();
-  const claim = (list: Pair[]): void => {
-    list.sort((p, q) => Number(q.same) - Number(p.same) || p.d - q.d);
-    for (const { i, j } of list) {
+  /** Matches unmatched pairs within maxPx(box), nearest first, among those `allowed`. */
+  const pass = (
+    maxPx: (box: LabelBox) => number,
+    allowed: (box: LabelBox, det: ModelBox) => boolean,
+  ): void => {
+    const pairs: { i: number; j: number; d: number }[] = [];
+    current.forEach((box, i) => {
+      if (matchOf.has(i)) return;
+      const [cx, cy] = center(box);
+      detected.forEach((det, j) => {
+        if (claimed.has(j) || conflicting(box.ball, det.ball) || !allowed(box, det)) return;
+        const [dx, dy] = center(det);
+        const d = Math.hypot(dx - cx, dy - cy);
+        if (d <= maxPx(box)) pairs.push({ i, j, d });
+      });
+    });
+    pairs.sort((p, q) => p.d - q.d);
+    for (const { i, j } of pairs) {
       if (matchOf.has(i) || claimed.has(j)) continue;
       matchOf.set(i, j);
       claimed.add(j);
     }
   };
-  claim(pairs);
-  const leftovers: Pair[] = [];
-  current.forEach((box, i) => {
-    if (matchOf.has(i)) return;
-    const [cx, cy] = center(box);
-    detected.forEach((det, j) => {
-      if (claimed.has(j) || conflicting(box.ball, det.ball)) return;
-      const [dx, dy] = center(det);
-      const d = Math.hypot(dx - cx, dy - cy);
-      if (d <= maxJumpPx) {
-        leftovers.push({ i, j, d, same: box.ball !== 'unknown' && box.ball === det.ball });
-      }
-    });
-  });
-  claim(leftovers);
+  const any = (): boolean => true;
+  pass(
+    () => maxJumpPx,
+    (box, det) => box.ball !== 'unknown' && box.ball === det.ball,
+  );
+  pass((box) => Math.max(minReachPx, 2 * Math.max(box.x2 - box.x1, box.y2 - box.y1)), any);
+  pass(() => maxJumpPx, any);
   const used = new Set<BallId>(current.map((box) => box.ball));
   const colorFor = (ball: BallId): BallId => {
     if (ball === 'unknown' || used.has(ball)) return 'unknown';
