@@ -136,8 +136,9 @@ function updateHud(mediaTimeSec: number, frameIndex: number | null): void {
   hud.set('frame cpu', Number.isNaN(frameCpuMs.value) ? '–' : `${frameCpuMs.value.toFixed(2)} ms`);
   hud.set('t', `${mediaTimeSec.toFixed(3)} s`);
   hud.set('frame', frameIndex === null ? '–' : `#${String(frameIndex)}`);
-  const live = tracker.tracks.filter((t) => t.status === 'active');
-  const held = tracker.tracks.filter((t) => t.status === 'dormant');
+  const all = tracker.tracks;
+  const live = all.filter((t) => t.status === 'active');
+  const held = all.filter((t) => t.status === 'dormant');
   hud.set('tracks', `${String(live.length)} active, ${String(held.length)} held`);
   for (const [label, value] of detection.hudLines()) hud.set(label, value);
 }

@@ -197,3 +197,40 @@ describe('GravityKalman: robustness', () => {
     }
   });
 });
+
+describe('GravityKalman: meanAt and updateDelayed', () => {
+  it('meanAt looks back and forward along the parabola without changing the filter', () => {
+    const kf = new GravityKalman({ gPxPerS2 });
+    kf.init(100, 500, 200, -900);
+    const before = kf.state;
+    const back = kf.meanAt(-0.1);
+    expect(back.xPx).toBeCloseTo(100 - 20, 9);
+    expect(back.yPx).toBeCloseTo(500 + 90 + 0.5 * gPxPerS2 * 0.01, 9);
+    expect(kf.meanAt(0.1).yPx).toBeCloseTo(500 - 90 + 0.5 * gPxPerS2 * 0.01, 9);
+    expect(kf.meanAt(0.1, false).yPx).toBeCloseTo(500 - 90, 9);
+    expect(kf.state).toEqual(before);
+  });
+
+  it('a delayed measurement of the true past position leaves a correct filter unchanged', () => {
+    const kf = new GravityKalman({ gPxPerS2 });
+    kf.init(100, 500, 200, -900);
+    kf.predict(0.1);
+    const now = kf.state;
+    const past = kf.meanAt(-0.05);
+    kf.updateDelayed(past.xPx, past.yPx, 0.05);
+    expect(kf.state.xPx).toBeCloseTo(now.xPx, 6);
+    expect(kf.state.yPx).toBeCloseTo(now.yPx, 6);
+  });
+
+  it('a delayed measurement pulls the estimate in the right direction', () => {
+    const kf = new GravityKalman({ gPxPerS2 });
+    kf.init(0, 0, 0, 0);
+    kf.predict(0.1);
+    const past = kf.meanAt(-0.05);
+    kf.updateDelayed(past.xPx + 10, past.yPx, 0.05);
+    expect(kf.state.xPx).toBeGreaterThan(0);
+    expect(() => {
+      kf.updateDelayed(0, 0, -1);
+    }).toThrow(RangeError);
+  });
+});

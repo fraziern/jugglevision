@@ -28,7 +28,7 @@ export interface TrackManagerOptions {
   dormantGatePx?: number;
   /** Detector rounds in a row an active track may miss before it dies. Default 10. */
   maxMissedRounds?: number;
-  /** Below this speed, a missed active track goes dormant instead of dying. Default 150 px/s. */
+  /** Below this speed, a track that missed a round goes dormant instead of dying. Default 150 px/s. */
   heldSpeedPxPerS?: number;
   /** How long a dormant track is kept. Default 5 s. */
   dormantTimeoutSec?: number;
@@ -115,6 +115,8 @@ export class TrackManager {
     this.dormantGatePx = opts.dormantGatePx ?? 80;
     this.maxMissedRounds = opts.maxMissedRounds ?? 10;
     this.heldSpeedPxPerS = opts.heldSpeedPxPerS ?? 150;
+    if (!Number.isInteger(this.maxMissedRounds))
+      throw new RangeError('maxMissedRounds must be an integer');
     this.dormantTimeoutSec = opts.dormantTimeoutSec ?? 5;
     this.trailSec = opts.trailSec ?? 1;
     this.holdRadiusPx = opts.holdRadiusPx ?? 5;
@@ -125,17 +127,18 @@ export class TrackManager {
       ['gatePx', this.gatePx],
       ['dormantGatePx', this.dormantGatePx],
       ['maxMissedRounds', this.maxMissedRounds],
-      ['heldSpeedPxPerS', this.heldSpeedPxPerS],
       ['dormantTimeoutSec', this.dormantTimeoutSec],
+      ['heldSpeedPxPerS', this.heldSpeedPxPerS],
       ['trailSec', this.trailSec],
       ['holdRadiusPx', this.holdRadiusPx],
       ['holdWindowSec', this.holdWindowSec],
+      ['resetRadiusPx', this.resetRadiusPx],
     ] as const) {
       if (!(value > 0) || !Number.isFinite(value)) throw new RangeError(`${name} must be positive`);
     }
   }
 
-  /** Confirmed tracks (active and dormant) first by id, then tentative ones. */
+  /** All tracks (tentative, active, dormant) by id. Builds new views: call once per frame. */
   get tracks(): readonly Track[] {
     return this.tracks_.map(toView).sort((a, b) => a.id - b.id);
   }
@@ -149,7 +152,7 @@ export class TrackManager {
   /** Move the active and tentative tracks to the frame at `tSec` and extend their trails. */
   advance(tSec: number): void {
     if (!Number.isFinite(tSec)) throw new RangeError('tSec must be finite');
-    if (tSec < this.nowSec) throw new RangeError('advance must go forward in time; use reset()');
+    if (tSec < this.nowSec) this.reset(); // time jumped back (a seek the caller missed): start over
     this.nowSec = tSec;
     for (const t of this.tracks_) {
       if (t.status !== 'dormant') {
@@ -168,6 +171,7 @@ export class TrackManager {
   ingest(detTSec: number, detections: readonly Detection[]): void {
     if (!Number.isFinite(detTSec)) throw new RangeError('detTSec must be finite');
     if (this.nowSec === Number.NEGATIVE_INFINITY) this.nowSec = detTSec;
+    if (detTSec > this.nowSec) this.nowSec = detTSec; // a result for a frame not advanced to yet
     const lagSec = Math.max(0, this.nowSec - detTSec);
     const points = detections.map((d) => ({ d, ...centerOf(d) }));
 
@@ -242,7 +246,7 @@ export class TrackManager {
     let restarted = false;
     if (t.status === 'dormant') {
       // The ball moved while unseen: restart the filter at the detection, at the current time.
-      t.kf.init(xPx, yPx);
+      this.restartFilter(t, xPx, yPx, lagSec);
       t.recent = [];
       t.held = false;
       restarted = true;
@@ -317,7 +321,8 @@ export class TrackManager {
     }
     if (t.status !== 'active') return;
     const s = t.kf.state;
-    if (t.held || Math.hypot(s.vxPxPerS, s.vyPxPerS) < this.heldSpeedPxPerS) {
+    const slow = Math.hypot(s.vxPxPerS, s.vyPxPerS) < this.heldSpeedPxPerS;
+    if (t.held || (slow && t.missedRounds >= 1)) {
       t.status = 'dormant';
     } else if (t.missedRounds >= this.maxMissedRounds) {
       t.status = 'dead';

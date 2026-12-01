@@ -163,11 +163,12 @@ describe('TrackManager: lifecycle', () => {
 
   it('a dormant track is removed after the timeout', () => {
     const m = new TrackManager({ dormantTimeoutSec: 1 });
-    m.advance(0);
-    m.ingest(0, [det(300, 500)]);
-    m.advance(1 / 60);
-    m.ingest(1 / 60, [det(300, 500)]);
-    m.advance(2 / 60);
+    for (let i = 0; i < 15; i++) {
+      m.advance(i / 60);
+      m.ingest(i / 60, [det(300, 500)]);
+    }
+    m.advance(16 / 60);
+    m.ingest(16 / 60, []);
     m.ingest(2 / 60, []);
     expect(m.tracks[0]?.status).toBe('dormant');
     m.advance(3);
@@ -197,12 +198,13 @@ describe('TrackManager: lifecycle', () => {
     expect(trail.length).toBeLessThanOrEqual(32);
   });
 
-  it('rejects time going backwards and bad options', () => {
+  it('resets when time goes backwards, and rejects bad options', () => {
     const m = new TrackManager();
     m.advance(1);
-    expect(() => {
-      m.advance(0.5);
-    }).toThrow(RangeError);
+    m.ingest(1, [det(100, 100)]);
+    m.advance(0.5);
+    expect(m.tracks).toHaveLength(0);
     expect(() => new TrackManager({ gatePx: 0 })).toThrow(RangeError);
+    expect(() => new TrackManager({ maxMissedRounds: 2.5 })).toThrow(RangeError);
   });
 });
