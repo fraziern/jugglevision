@@ -1,7 +1,7 @@
 /// <reference types="vitest/config" />
 import path from 'node:path';
 import { defineConfig } from 'vite';
-import { labelerPlugin } from './tools/labelerPlugin';
+import { labelerPlugin } from './tools/labelerPlugin.ts';
 
 export default defineConfig({
   // Dev-only API for labeler.html (SPEC 4.1). `vite build` only bundles index.html, so neither
