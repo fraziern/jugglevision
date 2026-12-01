@@ -48,8 +48,9 @@ Start every clip with **~3 s standing still, then show each ball to the camera o
 | G1    | Lights on                 | Cascade with the camera **closer or zoomed in** (throws fill the frame) and, in a second clip, **farther away** | 45 s each    | Detector at other ball sizes (M4)        |
 | G2    | Lights on                 | Cascade with the camera **lower, higher or off to one side** (up to ~30°)                                       | 45 s         | Detector at other viewpoints (M4)        |
 | G3    | Lights on                 | Cascade in **another room** with a different background, ideally on another camera (the webcam)                 | 45 s         | Detector in an unseen setup (M4)         |
+| H1    | Lights on, then **dim**   | **No balls**: put them out of sight, then mime the cascade with empty hands, walk in and out of frame           | 30 s each    | Detector training: empty frames (M4)     |
 
-**A1–A3, B1, C1 and D1 are all required to finish step 0.5** (they record easily in one session). E1/F1 aren't needed until M4. G1–G3 relax section 2's framing on purpose: they test whether the detector works beyond the setup it was trained on (SPEC 4.3), so hold at least one of them out of training, as A2 is, and keep the rest of the settings above.
+**A1–A3, B1, C1 and D1 are all required to finish step 0.5** (they record easily in one session). E1/F1 aren't needed until M4. G1–G3 relax section 2's framing on purpose: they test whether the detector works beyond the setup it was trained on (SPEC 4.3), so hold at least one of them out of training, as A2 is, and keep the rest of the settings above. H1 skips the ball-showing start (there are no balls) and the throw count below; its frames are labeled with no boxes, so the model learns what isn't a ball (hands, face, clothing, the room).
 
 For the peak ground truth (step 3.7), every clip just needs ≥ 50 clean throws. 45–60 s of cascade gives plenty.
 
