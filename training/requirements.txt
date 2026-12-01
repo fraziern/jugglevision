@@ -1,5 +1,7 @@
 # Export/fine-tuning tooling only; nothing here ships to the browser.
 # Licenses: ultralytics AGPL-3.0, torch BSD-3, onnx Apache-2.0, onnxruntime MIT.
+# On x86-64 Linux, PyPI's torch also pulls in NVIDIA's proprietary CUDA libraries (nvidia-*);
+# see training/README.md (GPU training) for the license note and the CPU-only alternative.
 ultralytics>=8.4,<9   # 8.4 adds YOLO26
 onnx>=1.17
 onnxruntime>=1.20
