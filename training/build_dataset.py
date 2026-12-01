@@ -9,12 +9,14 @@ Reads fixtures-private/labels/<clip>.json plus the accepted frame images saved n
     preview/                                   with --preview: images with the boxes drawn
 
 The split is by clip, never by frame (neighboring frames are near-duplicates): clips whose
-name contains a --val substring go to val. Everything stays in fixtures-private/ (SPEC D12).
+name contains a --val substring go to val. Clips matching an --exclude substring go in neither
+split: test-only clips (e.g. G1–G3) that must not train the model or pick its checkpoint.
+Everything stays in fixtures-private/ (SPEC D12).
 
 The classes are the labeler's ball identities (SPEC 4.3: the model names each ball's color,
 so tracking gets identity from the detector); --classes ball writes one class instead.
 
-    python training/build_dataset.py --val A2 --preview 12
+    python training/build_dataset.py --val A2 --exclude _G --preview 12
     python training/build_dataset.py --val A2 --classes ball
 """
 
@@ -64,6 +66,10 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=FIXTURES / "datasets" / "ball")
     parser.add_argument("--val", action="append", default=[], help="clip-name substring for the val split (repeatable)")
     parser.add_argument(
+        "--exclude", action="append", default=[],
+        help="clip-name substring to leave out of both splits, e.g. test-only clips (repeatable)",
+    )
+    parser.add_argument(
         "--classes", choices=["color", "ball"], default="color",
         help="color: one class per ball identity (default); ball: a single class",
     )
@@ -90,10 +96,14 @@ def main() -> int:
     stats = {s: {"clips": 0, "frames": 0, "boxes": 0, "empty": 0} for s in ("train", "val")}
     written: list[tuple[Path, list[dict]]] = []
     clips_written: set[str] = set()  # clips with at least one frame in the dataset
+    excluded: list[str] = []
     problems = 0
     for label_file in label_files:
         data = json.loads(label_file.read_text(encoding="utf-8"))
         stem = label_file.stem
+        if any(x in data["clip"] for x in args.exclude):
+            excluded.append(f"{data['clip']} ({len(data['frames'])} frames)")
+            continue
         split = "val" if any(v in data["clip"] for v in args.val) else "train"
         width, height = int(data["videoWidthPx"]), int(data["videoHeightPx"])
         frames = data["frames"]
@@ -154,6 +164,8 @@ def main() -> int:
 
     for split, s in stats.items():
         print(f"{split}: {s['clips']} clips, {s['frames']} frames, {s['boxes']} boxes, {s['empty']} empty frames")
+    if excluded:
+        print(f"excluded (in neither split): {', '.join(excluded)}")
     for v in args.val:
         if not any(v in clip for clip in clips_written):
             print(f"note: no labeled frames in a clip matching --val {v} yet, so nothing is held out for it")
