@@ -305,8 +305,8 @@ const suggestModel = {
 };
 const detector = new WorkerDetector();
 let modelReady = false;
-/** The ball each model class id stands for; a model without a names file has one class. */
-let modelBalls: readonly BallId[] = ['unknown'];
+/** The ball each model class id stands for; ids not listed (no names file) are 'unknown'. */
+let modelBalls: readonly BallId[] = [];
 /** Status line while the model works; a failed run shows its error until the next success. */
 let modelStatusText = '';
 /** Bumped per request so only the latest model result is applied. */
@@ -316,8 +316,9 @@ let suggestSeq = 0;
 async function loadModelBalls(): Promise<BallId[] | null> {
   try {
     const res = await fetch(suggestModel.namesUrl);
-    // The dev server may answer a missing file with the HTML page, so parse failures are "none".
-    return res.ok ? modelBallIds(await res.json()) : null;
+    // The dev server answers a missing file with its HTML page (200), so check the type.
+    const isJson = res.headers.get('content-type')?.includes('application/json') ?? false;
+    return res.ok && isJson ? modelBallIds(await res.json()) : null;
   } catch {
     return null;
   }
@@ -325,15 +326,22 @@ async function loadModelBalls(): Promise<BallId[] | null> {
 
 async function initModel(): Promise<void> {
   try {
-    modelBalls = (await loadModelBalls()) ?? ['unknown'];
+    const names = await loadModelBalls();
+    // Without the names file, keep every class as 'unknown' rather than guess its count.
+    modelBalls = names ?? [];
     const ready = await detector.init({
       modelUrl: suggestModel.url,
       inputSizePx: suggestModel.inputSizePx,
       backend: 'webgpu',
-      classIds: modelBalls.map((_, i) => i),
+      classIds: names === null ? null : names.map((_, i) => i),
     });
     modelReady = true;
-    const kind = modelBalls.some((ball) => ball !== 'unknown') ? 'colors' : 'one class';
+    const kind =
+      names === null
+        ? 'no class names (ball-416.json), all unknown'
+        : names.some((ball) => ball !== 'unknown')
+          ? 'colors'
+          : 'one class';
     modelStatusText = `Model: ball-${String(suggestModel.inputSizePx)}, ${kind} (${ready.backend})`;
     el.modelStatus.textContent = modelStatusText;
     if (el.modelAuto.checked && (state.status === 'suggested' || state.status === 'none')) {
@@ -395,7 +403,7 @@ async function suggestFromModel(force: boolean): Promise<void> {
   const usable = detected.filter(isUsableBox);
   const { w, h } = videoSize();
   // Jump cap for leftover boxes: covers most balls in carry-over's window; a faster one
-  // falls back to its stale box plus an 'unknown' model box, both visible to fix.
+  // falls back to its stale box plus a separate model box, both visible to fix.
   state.boxes = mergeDetections(state.boxes, usable, 0.15 * Math.hypot(w, h));
   if (force) {
     edited();

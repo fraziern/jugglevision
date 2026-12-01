@@ -17,7 +17,7 @@ How to record the juggling clips used for development, regression tests (SPEC st
 | Shutter (if manual)              | 1/250 s or faster                                            | Less blur at the bottom of the arc; peaks are slow anyway                                                                             |
 | HDR, beauty, night mode, filters | **Off**                                                      | They alter colors and add frame blending                                                                                              |
 
-If you can, record at least one clip with **the webcam you'll practise with** (e.g. via the Windows Camera app). Phone clips are fine for everything else.
+If you can, record at least one clip with **the webcam you'll practice with** (e.g. via the Windows Camera app). Phone clips are fine for everything else.
 
 ## 2. Framing
 

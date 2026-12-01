@@ -90,6 +90,7 @@ describe('modelBallIds', () => {
       'unknown',
     ]);
     expect(modelBallIds({ names: ['ball'] })).toEqual(['unknown']);
+    expect(modelBallIds({ names: ['red', 'ball'] })).toEqual(['red', 'unknown']);
   });
 
   it('rejects anything else', () => {

@@ -220,6 +220,35 @@ describe('mergeDetections', () => {
       expect(merged).toEqual([b('red', 102, 100, 122, 120), b('blue', 502, 100, 522, 120)]);
     });
 
+    it('takes a same-color detection before a nearer unknown one', () => {
+      const red = b('red', 100, 100, 120, 120);
+      const merged = mergeDetections(
+        [red],
+        [det(105, 100, 125, 120, 'unknown'), det(130, 100, 150, 120, 'red')],
+        J,
+      );
+      expect(merged).toEqual([b('red', 130, 100, 150, 120), b('unknown', 105, 100, 125, 120)]);
+    });
+
+    it('never gives a color to two boxes', () => {
+      const red = b('red', 100, 100, 120, 120);
+      // A red detection out of the red box's reach and jump cap: added, but not as red.
+      expect(mergeDetections([red], [det(1500, 800, 1520, 820, 'red')], J)).toEqual([
+        red,
+        b('unknown', 1500, 800, 1520, 820),
+      ]);
+      // An unknown box matched to a red detection stays unknown while a red box exists.
+      const unknown = b('unknown', 500, 100, 520, 120);
+      expect(mergeDetections([red, unknown], [det(502, 100, 522, 120, 'red')], J)).toEqual([
+        red,
+        b('unknown', 502, 100, 522, 120),
+      ]);
+      // Two leftover detections of one color: the first keeps it.
+      expect(
+        mergeDetections([], [det(0, 0, 10, 10, 'blue'), det(900, 0, 910, 10, 'blue')], J),
+      ).toEqual([b('blue', 0, 0, 10, 10), b('unknown', 900, 0, 910, 10)]);
+    });
+
     it('adds leftover detections with their color', () => {
       expect(mergeDetections([], [det(1, 2, 11, 12, 'green')], J)).toEqual([
         b('green', 1, 2, 11, 12),

@@ -161,11 +161,13 @@ function conflicting(a: BallId, b: BallId): boolean {
  * Each existing box takes the nearest unclaimed detection within its reach (twice its larger
  * side, at least minReachPx, between centers): the detection's position with the box's ball.
  * Then boxes still unmatched take the nearest leftover detection within maxJumpPx: a fast ball
- * can outrun a carried-over guess, and a stale box plus an 'unknown' duplicate is worse. The
+ * can outrun a carried-over guess, and a stale box plus a duplicate model box is worse. The
  * cap keeps a false positive elsewhere in the frame from taking a missed ball's identity.
- * A box and a detection with different known colors never match. A matched 'unknown' box
- * takes the detection's color. Boxes left over stay as they are (the model may have missed a
- * ball); detections left over are added with the model's ball. Existing boxes keep their
+ * A box and a detection with different known colors never match, and in each pass a
+ * detection of the box's own color is taken before nearer 'unknown' ones. Boxes left over
+ * stay as they are (the model may have missed a ball). A matched 'unknown' box, then each
+ * leftover detection (added as a new box), takes the model's color unless a box on the
+ * frame already has it, else 'unknown': each color is one ball. Existing boxes keep their
  * indices; new ones are appended.
  */
 export function mergeDetections(
@@ -175,20 +177,23 @@ export function mergeDetections(
   minReachPx = 60,
 ): LabelBox[] {
   const center = (b: Box): [number, number] => [(b.x1 + b.x2) / 2, (b.y1 + b.y2) / 2];
-  const pairs: { i: number; j: number; d: number }[] = [];
+  type Pair = { i: number; j: number; d: number; same: boolean };
+  const pairs: Pair[] = [];
   current.forEach((box, i) => {
     const [cx, cy] = center(box);
     const reach = Math.max(minReachPx, 2 * Math.max(box.x2 - box.x1, box.y2 - box.y1));
     detected.forEach((det, j) => {
       const [dx, dy] = center(det);
       const d = Math.hypot(dx - cx, dy - cy);
-      if (d <= reach && !conflicting(box.ball, det.ball)) pairs.push({ i, j, d });
+      if (d <= reach && !conflicting(box.ball, det.ball)) {
+        pairs.push({ i, j, d, same: box.ball !== 'unknown' && box.ball === det.ball });
+      }
     });
   });
   const matchOf = new Map<number, number>(); // current index -> detection index
   const claimed = new Set<number>();
-  const claim = (list: { i: number; j: number; d: number }[]): void => {
-    list.sort((p, q) => p.d - q.d);
+  const claim = (list: Pair[]): void => {
+    list.sort((p, q) => Number(q.same) - Number(p.same) || p.d - q.d);
     for (const { i, j } of list) {
       if (matchOf.has(i) || claimed.has(j)) continue;
       matchOf.set(i, j);
@@ -196,7 +201,7 @@ export function mergeDetections(
     }
   };
   claim(pairs);
-  const leftovers: { i: number; j: number; d: number }[] = [];
+  const leftovers: Pair[] = [];
   current.forEach((box, i) => {
     if (matchOf.has(i)) return;
     const [cx, cy] = center(box);
@@ -204,16 +209,24 @@ export function mergeDetections(
       if (claimed.has(j) || conflicting(box.ball, det.ball)) return;
       const [dx, dy] = center(det);
       const d = Math.hypot(dx - cx, dy - cy);
-      if (d <= maxJumpPx) leftovers.push({ i, j, d });
+      if (d <= maxJumpPx) {
+        leftovers.push({ i, j, d, same: box.ball !== 'unknown' && box.ball === det.ball });
+      }
     });
   });
   claim(leftovers);
+  const used = new Set<BallId>(current.map((box) => box.ball));
+  const colorFor = (ball: BallId): BallId => {
+    if (ball === 'unknown' || used.has(ball)) return 'unknown';
+    used.add(ball);
+    return ball;
+  };
   const merged = current.map((box, i) => {
     const det = detected[matchOf.get(i) ?? -1];
     return det === undefined
       ? { ...box }
       : {
-          ball: box.ball === 'unknown' ? det.ball : box.ball,
+          ball: box.ball === 'unknown' ? colorFor(det.ball) : box.ball,
           x1: det.x1,
           y1: det.y1,
           x2: det.x2,
@@ -222,7 +235,7 @@ export function mergeDetections(
   });
   detected.forEach((det, j) => {
     if (!claimed.has(j))
-      merged.push({ ball: det.ball, x1: det.x1, y1: det.y1, x2: det.x2, y2: det.y2 });
+      merged.push({ ball: colorFor(det.ball), x1: det.x1, y1: det.y1, x2: det.x2, y2: det.y2 });
   });
   return merged;
 }
