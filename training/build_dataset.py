@@ -58,9 +58,9 @@ def split_of(clip: str, val: list[str], exclude: list[str]) -> str | None:
 def check_split(clips: list[str], val: list[str], exclude: list[str]) -> tuple[str | None, list[str]]:
     """(error, notes) for the --val/--exclude choice, checked before anything is built.
 
-    An empty substring (it matches every clip) or a clip matching both is an error; an
-    --exclude matching no clip is a note, since a typo
-    there would quietly train on the clips it was meant to keep out.
+    An empty substring (it matches every clip) or a clip matching both is an error. An
+    --exclude matching no clip is a note, since a typo there would quietly train on the
+    clips it was meant to keep out.
     """
     if any(s == "" for s in [*val, *exclude]):
         return "an empty --val or --exclude matches every clip", []
@@ -73,6 +73,11 @@ def check_split(clips: list[str], val: list[str], exclude: list[str]) -> tuple[s
         if not any(x in clip for clip in clips)
     ]
     return None, notes
+
+
+def unmatched_val(clips: list[str], val: list[str]) -> list[str]:
+    """The --val substrings that match none of the given clips (pass only clips with frames)."""
+    return [v for v in val if not any(v in clip for clip in clips)]
 
 
 def yolo_line(box: dict, class_id: int, width: int, height: int) -> str | None:

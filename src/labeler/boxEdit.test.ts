@@ -392,3 +392,19 @@ describe('removeBox', () => {
     expect(four).toEqual(copy);
   });
 });
+
+describe('removeBox edge cases', () => {
+  const three = [b('red', 0, 0, 10, 10), b('green', 20, 0, 30, 10), b('unknown', 40, 0, 50, 10)];
+
+  it('deleting the unknown itself leaves the colors', () => {
+    expect(removeBox(three, 2, false)).toEqual(three.slice(0, 2));
+  });
+
+  it('deleting from three boxes fills nothing (two remain)', () => {
+    expect(removeBox(three, 0, false).map((x) => x.ball)).toEqual(['green', 'unknown']);
+  });
+
+  it('an index out of range deletes nothing', () => {
+    expect(removeBox(three, 5, true)).toEqual(three);
+  });
+});

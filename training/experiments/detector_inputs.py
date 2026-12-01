@@ -49,7 +49,7 @@ os.environ["YOLO_OFFLINE"] = "1"  # before ultralytics is imported: no analytics
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.append(str(REPO / "training"))  # after site-packages: train.py etc. never shadow a dependency
-from build_dataset import check_split, split_of  # noqa: E402  (same split rule as the dataset)
+from build_dataset import check_split, split_of, unmatched_val  # noqa: E402  (same split rule as the dataset)
 
 FIXTURES = REPO / "fixtures-private"
 LABELS = FIXTURES / "labels"
@@ -271,13 +271,16 @@ def main() -> int:
     args = parser.parse_args()
 
     # Before building: val_samples() scores every --val clip, so none may also be excluded.
-    clips = [json.loads(f.read_text(encoding="utf-8"))["clip"] for f in sorted(LABELS.glob("*.json"))]
+    label_data = [json.loads(f.read_text(encoding="utf-8")) for f in sorted(LABELS.glob("*.json"))]
+    clips = [d["clip"] for d in label_data]
     error, notes = check_split(clips, args.val, args.exclude)
     if error:
         print(error, file=sys.stderr)
         return 2
-    if not any(split_of(c, args.val, args.exclude) == "val" for c in clips):
-        print(f"no labeled clip matches --val {', '.join(args.val)}; nothing to score", file=sys.stderr)
+    # Each --val must reach a clip with frames, or its part of the scores is silently missing.
+    missing = unmatched_val([d["clip"] for d in label_data if d["frames"]], args.val)
+    if missing:
+        print(f"no labeled frames in a clip matching --val {', '.join(missing)}", file=sys.stderr)
         return 2
     for note in notes:
         print(note)

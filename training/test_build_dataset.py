@@ -3,7 +3,7 @@
     python -m pytest training
 """
 
-from build_dataset import check_split, split_of
+from build_dataset import check_split, split_of, unmatched_val
 
 CLIPS = [
     "20261130_A1_lights-on_01.mp4",
@@ -62,8 +62,15 @@ def test_check_split_overlap_later_in_the_list() -> None:
 
 def test_check_split_notes_every_unmatched_exclude() -> None:
     _, notes = check_split(CLIPS, [], ["_x", "_G", "_y"])
-    assert [n.split("--exclude ")[1].split(",")[0] for n in notes] == ["_x", "_y"]
+    assert len(notes) == 2 and "_x" in notes[0] and "_y" in notes[1]
 
 
 def test_check_split_error_has_no_notes() -> None:
-    assert check_split(CLIPS, ["G2"], ["_G", "_x"]) == (check_split(CLIPS, ["G2"], ["_G"])[0], [])
+    error, notes = check_split(CLIPS, ["G2"], ["_G", "_x"])  # _x alone would be a note
+    assert error is not None and notes == []
+
+
+def test_unmatched_val_lists_each_typo() -> None:
+    assert unmatched_val(CLIPS, ["A2", "typo", "G3"]) == ["typo"]
+    assert unmatched_val([], ["A2"]) == ["A2"]
+    assert unmatched_val(CLIPS, []) == []

@@ -6,13 +6,13 @@
 import {
   carryOver,
   dragBox,
-  removeBox,
   hitTest,
   isUsableBox,
   mergeDetections,
   type ModelBox,
   nextBallId,
   normalizeBox,
+  removeBox,
   type Handle,
 } from './boxEdit';
 import {
