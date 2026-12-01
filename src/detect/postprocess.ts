@@ -14,12 +14,14 @@ export interface PostprocessOptions extends DecodeOptions {
   mergeAcrossClasses?: boolean;
   /**
    * Overlap threshold for mergeAcrossClasses. Looser than iouThreshold: two color boxes on
-   * a ~20 px ball a few px apart overlap less than 0.7. Matches training/evaluate.py (0.5).
+   * a ~20 px ball a few px apart overlap less than 0.7. (training/evaluate.py merges at 0.7,
+   * so the app merges a little more than was scored: two different balls whose boxes
+   * overlap by 0.5–0.7, e.g. one in front of the other, become one box.)
    */
   mergeIouThreshold: number;
 }
 
-/** Ultralytics' predict defaults; set classIds per use (e.g. sports ball only). */
+/** Ultralytics' predict defaults, plus our cross-class merge; set classIds per use. */
 export const defaultPostprocess: PostprocessOptions = {
   minScore: 0.25,
   iouThreshold: 0.7,

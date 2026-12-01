@@ -81,6 +81,29 @@ describe('postprocess', () => {
     expect(merged.map((d) => d.classId)).toEqual([0, 2]);
   });
 
+  it('mergeAcrossClasses keeps different-color boxes that overlap less than 0.5', () => {
+    // Two 20 px boxes 8 px apart: IoU 12/28 ≈ 0.43.
+    const data = new Float32Array([90, 90, 110, 110, 0.8, 0, 98, 90, 118, 110, 0.6, 2]);
+    const dets = postprocess(data, [1, 2, 6], lb, 1920, 1080, {
+      ...defaultPostprocess,
+      mergeAcrossClasses: true,
+    });
+    expect(dets.map((d) => d.classId)).toEqual([0, 2]);
+  });
+
+  it('caps maxDetections after the cross-class merge', () => {
+    // Red/unknown on one ball (merged) and a separate blue ball: a cap of 2 keeps both balls.
+    const data = new Float32Array([
+      90, 90, 110, 110, 0.9, 0, 94, 90, 114, 110, 0.8, 3, 190, 140, 210, 160, 0.7, 2,
+    ]);
+    const dets = postprocess(data, [1, 3, 6], lb, 1920, 1080, {
+      ...defaultPostprocess,
+      mergeAcrossClasses: true,
+      maxDetections: 2,
+    });
+    expect(dets.map((d) => d.classId)).toEqual([0, 2]);
+  });
+
   it('caps the output after dropping padding-only boxes', () => {
     const { data, dims } = raw([
       [160, 30, 10, 10, cocoClass.sportsBall, 0.95], // padding only: dropped
