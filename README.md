@@ -4,14 +4,14 @@ A browser app that watches you juggle LED balls through a webcam, tracks every b
 
 **Status: early development.** The app plays clips and the live camera with performance stats, and runs an object detector in the browser. The pretrained detector doesn't recognize the LED balls, so a ball model is being trained on labeled footage next. Tracking and targets are still to come. The full plan is in [SPEC.md](SPEC.md).
 
-| Milestone                                     | Status                                                                                                                                   |
-| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| M0 Skeleton: clip player, camera, mirror, HUD | done                                                                                                                                     |
-| M1 Detection                                  | in progress: 1.1 export ✓, 1.2 pre/post-processing ✓, 1.3 detector in the app ✓, 1.4 benchmark ✓, 1.5 cadence (built; fps check pending) |
-| M2 Tracking                                   | not started                                                                                                                              |
-| M3 Targets & hits (MVP)                       | not started                                                                                                                              |
-| M4 Fine-tuning (moved ahead of 1.4)           | in progress: 4.1 ball labeler ✓, 4.2 labeling ✓, 4.3 fine-tune ✓; 4.4 ship the model in progress                                         |
-| M5 Practice stats & drills                    | not started                                                                                                                              |
+| Milestone                                     | Status                                                                                                                                    |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| M0 Skeleton: clip player, camera, mirror, HUD | done                                                                                                                                      |
+| M1 Detection                                  | in progress: 1.1 export ✓, 1.2 pre/post-processing ✓, 1.3 detector in the app ✓, 1.4 benchmark ✓, 1.5 cadence ✓ (M1 detection steps done) |
+| M2 Tracking                                   | not started                                                                                                                               |
+| M3 Targets & hits (MVP)                       | not started                                                                                                                               |
+| M4 Fine-tuning (moved ahead of 1.4)           | in progress: 4.1 ball labeler ✓, 4.2 labeling ✓, 4.3 fine-tune ✓; 4.4 ship the model in progress                                          |
+| M5 Practice stats & drills                    | not started                                                                                                                               |
 
 ## What works now
 
