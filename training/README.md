@@ -100,6 +100,18 @@ Scores each model on every labeled frame of each clip (score ≥ 0.25, IoU ≥ 0
 
 The last model (`runs/ball-color-h1-g4`) is the one to ship (4.4); it names the color right for 100% of the balls it finds on every clip, and its median center error is 1.6–3.3 px. **Lesson:** empty frames must come from a place that also has ball frames in training. H1 alone (all empty, all at the bookshelf wall) taught the model that wall means no balls, and G3 at the same wall fell to 27% recall; adding G4 (balls, same wall, with backlights left unboxed) fixed it. A second empty clip at the onewheel wall (`H1_lights-dim_02`) is labeled but kept out of training (`--exclude _H1_lights-dim_02` in the commands above) until that wall has ball frames in training too.
 
+**F1 (clothing false positive, 2026-12-01).** The model drew a fourth box on a light patch of a shirt. `20261201_F1_lights-on_01.mp4` (cascade in that shirt at the bookshelf wall; 52 labeled frames with the patch left unboxed) was added to training with the same build command (`runs/ball-color-f1`, `runs/ball-color-f1-320`; the earlier models are in `fixtures-private/models/backup/pre-f1-20261201/`). Recall / precision, h1-g4 → f1, at each model's own size (`evaluate.py --name f1-416` and `f1-320`):
+
+| Clip          | 416                               | 320                               |
+| ------------- | --------------------------------- | --------------------------------- |
+| A2 (val)      | 0.907 / 0.990 → 0.898 / 0.980     | 0.917 / 0.990 → 0.917 / 0.990     |
+| G1 farther    | 1.000 / 1.000 → same              | 1.000 / 0.991 → same              |
+| G1 closer     | 0.972 / 0.933 → 0.986 / 0.947     | 0.944 / 0.958 → 0.972 / 0.986     |
+| G2            | 1.000 / 1.000 → same              | 1.000 / 1.000 → same              |
+| G3 (held out) | 1.000 / 0.939 → **1.000 / 1.000** | 1.000 / 0.969 → **1.000 / 1.000** |
+
+G3's false boxes drop from 6 to 0 (416) and from 3 to 0 (320) with no recall lost there; the only loss is one ball on A2 at 416. The F1 models (`ball-color-f1`, `ball-color-f1-320`) are the ones to ship. Their color accuracy is 0.990–1.000.
+
 ## Licenses
 
 Ultralytics code and the YOLO11/YOLO26 weights are AGPL-3.0 (per Ultralytics' license for its released weights), which matches this project. The weights are trained on COCO: its annotations are CC BY 4.0, and its images are Flickr photos under their own terms. We don't redistribute any COCO images. torch is BSD-3, onnx and opencv-python are Apache-2.0, and onnxruntime is MIT.
