@@ -196,7 +196,7 @@ Each step is small, self-contained, and ends with a **Done when** check that can
 - 4–5 balls; same-color and color-cycling/flashing LED modes.
 - Phone support (lower-res model, front/back camera choice).
 - Replay of last N seconds with peak markers.
-- **Trails mode** (*requested 2026-11-30*): draw a trail behind each ball along the path it has moved, with an adjustable length (e.g. a slider in seconds of history). Built on M2's tracks, in each track's ball color; drawn in `ui/` as a display-only overlay (mirrored with the view, never the data).
+- **Trails mode** (*requested 2026-11-30*): a user-facing mode that draws a trail behind each ball along the path it has moved, with an adjustable length (e.g. a slider in seconds of history, cut by frame `mediaTime`, so it works on clips and seeks). It extends 2.3's debug trails with the length control and each track's learned color (2.4); drawn in `ui/` as a display-only overlay (mirrored with the view, never the data).
 
 ## 7. Non-goals (for now)
 
