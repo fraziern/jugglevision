@@ -250,8 +250,20 @@ describe('mergeDetections', () => {
         ),
       ).toEqual([b('red', 105, 100, 125, 120), b('unknown', 431, 100, 451, 120)]);
       expect(
-        mergeDetections([red], [det(300, 100, 320, 120, 'red'), det(200, 100, 220, 120, 'red')], J),
-      ).toEqual([b('red', 200, 100, 220, 120), b('unknown', 300, 100, 320, 120)]);
+        mergeDetections(
+          [red],
+          [
+            det(300, 100, 320, 120, 'red'),
+            det(200, 100, 220, 120, 'red'),
+            det(105, 100, 125, 120, 'unknown'), // in reach: only pass 1 passes it over
+          ],
+          J,
+        ),
+      ).toEqual([
+        b('red', 200, 100, 220, 120),
+        b('unknown', 300, 100, 320, 120),
+        b('unknown', 105, 100, 125, 120),
+      ]);
     });
 
     it("trusts the model's color over position: a box can move onto a neighbor's ball", () => {
