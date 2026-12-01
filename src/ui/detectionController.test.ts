@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DetectionResult, Detector, DetectorConfig, DetectorReady } from '../detect/detector';
 import { DetectorResetError } from '../detect/workerDetector';
 import { DetectionController } from './detectionController';
+import { availableModels } from '../detect/models';
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -115,6 +116,7 @@ function setup(): {
     { modelSelect, backendSelect, classSelect },
     detector,
     '/',
+    availableModels(true),
   );
   const video = document.createElement('video');
   Object.defineProperty(video, 'videoWidth', { value: 1920 });
@@ -150,6 +152,29 @@ describe('DetectionController', () => {
     await flush();
     expect(controller.detections).toHaveLength(3);
     expect(controller.hudLines().find(([label]) => label === 'balls')?.[1]).toBe('2');
+  });
+
+  it('the fine-tuned ball model loads from fixtures-private and counts every class as a ball', async () => {
+    const { controller, detector, video, modelSelect } = await readyController();
+    modelSelect.value = 'ball-416';
+    modelSelect.dispatchEvent(new Event('change'));
+    expect(detector.configs[1]).toMatchObject({
+      modelUrl: '/fixtures-private/models/ball-416.onnx',
+      inputSizePx: 416,
+      classIds: null,
+    });
+    detector.inits[1]?.resolve(readyInfo);
+    await flush();
+    controller.detectFrame(video, 1);
+    await flush();
+    const colors = result(1, 0);
+    for (const classId of [0, 1, 2, 3]) {
+      colors.detections.push({ box: { x1: 0, y1: 0, x2: 5, y2: 5 }, score: 0.9, classId });
+    }
+    detector.detects[0]?.done.resolve(colors);
+    await flush();
+    expect(controller.currentModel?.id).toBe('ball-416');
+    expect(controller.hudLines().find(([label]) => label === 'balls')?.[1]).toBe('4');
   });
 
   it('a seek or source switch during model loading does not leave it stuck loading', async () => {

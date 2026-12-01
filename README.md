@@ -20,7 +20,7 @@ A browser app that watches you juggle LED balls through a webcam, tracks every b
 - **Mirror** toggle (on by default) flips the display only.
 - **HUD** with capture fps, clip fps, missed frames, decoder drops, seeks/jumps, per-frame CPU time and media time.
 - **Debug marker**: a fixed crosshair that checks mirroring is display-only.
-- **Detector** (toolbar): runs a YOLO model in a Web Worker on WebGPU, falling back to WASM, and draws its boxes. Choose the model, the backend, and the classes: _Balls_ (sports ball only) or _All (debug)_, which draws every COCO class in amber to check the pipeline. The HUD shows the backend, detect time and ball count. The pretrained models don't detect the LED balls yet; that's what M4's fine-tuning is for.
+- **Detector** (toolbar): runs a YOLO model in a Web Worker on WebGPU, falling back to WASM, and draws its boxes. Choose the model, the backend, and the classes: _Balls_ (sports ball only) or _All (debug)_, which draws every COCO class in amber to check the pipeline. The HUD shows the backend, detect time and ball count. The pretrained models don't detect the LED balls. With `npm run dev`, the menu also offers **ball-416**, the model fine-tuned on our clips (M4): it draws each ball in the color it names (red, green, blue; white for an unlit ball). It loads from `fixtures-private/models/` (written by `training/train.py`), so it exists only on a machine that has trained it and isn't part of a build until its weights are published.
 
 Use **desktop Chrome or Edge**. Firefox runs, but at about half the frame rate on 1080p60 clips.
 

@@ -1,13 +1,14 @@
 import type { Backend, DetectionResult, Detector, DetectorReady } from '../detect/detector';
 import { computeLetterbox } from '../detect/letterbox';
 import {
+  ballClassIds,
   defaultModelId,
-  detectorModels,
   findModel,
+  isBallClass,
   modelUrl,
   type DetectorModel,
 } from '../detect/models';
-import { cocoClass, type Detection } from '../detect/types';
+import type { Detection } from '../detect/types';
 import { DetectorResetError } from '../detect/workerDetector';
 import { Ema } from '../util/ema';
 
@@ -15,7 +16,7 @@ export interface DetectionControlsElements {
   /** "Off" plus one option per model. */
   modelSelect: HTMLSelectElement;
   backendSelect: HTMLSelectElement;
-  /** "balls" (sports ball only) or "all" (every COCO class, to check the pipeline). */
+  /** "balls" (the model's ball classes) or "all" (every class, to check the pipeline). */
   classSelect: HTMLSelectElement;
 }
 
@@ -61,8 +62,10 @@ export class DetectionController {
     private readonly el: DetectionControlsElements,
     private readonly detector: Detector,
     private readonly baseUrl: string,
+    /** The models to offer (availableModels: private ones only in dev). */
+    private readonly models: readonly DetectorModel[],
   ) {
-    for (const model of detectorModels) {
+    for (const model of models) {
       const option = document.createElement('option');
       option.value = model.id;
       option.textContent = model.id;
@@ -79,6 +82,11 @@ export class DetectionController {
     return this.latest?.detections ?? [];
   }
 
+  /** The selected model (whose class ids the detections use), or null when off. */
+  get currentModel(): DetectorModel | null {
+    return this.model;
+  }
+
   get isReady(): boolean {
     return this.ready !== null;
   }
@@ -90,7 +98,7 @@ export class DetectionController {
     this.ready = null;
     this.inFlight = false; // the old worker is disposed below, rejecting its request
     this.waitingVideo = null;
-    this.model = findModel(this.el.modelSelect.value) ?? null;
+    this.model = findModel(this.el.modelSelect.value, this.models) ?? null;
     const backend = this.el.backendSelect.value;
     if (this.model === null || !isBackend(backend)) {
       this.detector.dispose();
@@ -103,7 +111,7 @@ export class DetectionController {
         modelUrl: modelUrl(this.baseUrl, this.model),
         inputSizePx: this.model.inputSizePx,
         backend,
-        classIds: this.el.classSelect.value === 'all' ? null : [cocoClass.sportsBall],
+        classIds: this.el.classSelect.value === 'all' ? null : ballClassIds(this.model),
       });
       if (gen !== this.configGen) return;
       this.ready = ready;
@@ -197,7 +205,9 @@ export class DetectionController {
   }
 
   private countBalls(result: DetectionResult): number {
-    return result.detections.filter((d) => d.classId === cocoClass.sportsBall).length;
+    const model = this.model;
+    if (model === null) return 0;
+    return result.detections.filter((d) => isBallClass(model, d.classId)).length;
   }
 
   /**

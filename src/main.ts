@@ -6,6 +6,7 @@ import { VideoFileSource } from './capture/videoFileSource';
 import { WorkerDetector } from './detect/workerDetector';
 import { drawDebugMarker } from './ui/debugMarker';
 import { DetectionController } from './ui/detectionController';
+import { availableModels } from './detect/models';
 import { drawDetections } from './ui/detectionOverlay';
 import { Hud } from './ui/hud';
 import { Ema } from './util/ema';
@@ -51,6 +52,7 @@ const detection = new DetectionController(
   },
   new WorkerDetector(),
   import.meta.env.BASE_URL,
+  availableModels(import.meta.env.DEV),
 );
 
 // Main-thread (JS) time spent per frame, incl. HUD writes. GPU work from drawImage is
@@ -75,7 +77,7 @@ markerToggle.addEventListener('change', () => {
   videoCanvas.draw();
 });
 videoCanvas.addOverlay((ctx, view) => {
-  drawDetections(ctx, view, detection.detections);
+  drawDetections(ctx, view, detection.detections, detection.currentModel);
 });
 detection.onResult = () => {
   // A paused frame isn't redrawn by the frame loop, so show its boxes now.
