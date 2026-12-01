@@ -58,9 +58,12 @@ def split_of(clip: str, val: list[str], exclude: list[str]) -> str | None:
 def check_split(clips: list[str], val: list[str], exclude: list[str]) -> tuple[str | None, list[str]]:
     """(error, notes) for the --val/--exclude choice, checked before anything is built.
 
-    A clip matching both is an error; an --exclude matching no clip is a note, since a typo
+    An empty substring (it matches every clip) or a clip matching both is an error; an
+    --exclude matching no clip is a note, since a typo
     there would quietly train on the clips it was meant to keep out.
     """
+    if any(s == "" for s in [*val, *exclude]):
+        return "an empty --val or --exclude matches every clip", []
     for clip in clips:
         if any(x in clip for x in exclude) and any(v in clip for v in val):
             return f"{clip} matches both --val and --exclude; pick one", []

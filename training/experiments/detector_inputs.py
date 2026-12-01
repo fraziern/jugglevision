@@ -48,7 +48,7 @@ from pathlib import Path
 os.environ["YOLO_OFFLINE"] = "1"  # before ultralytics is imported: no analytics, no downloads
 
 REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "training"))
+sys.path.append(str(REPO / "training"))  # after site-packages: train.py etc. never shadow a dependency
 from build_dataset import check_split, split_of  # noqa: E402  (same split rule as the dataset)
 
 FIXTURES = REPO / "fixtures-private"
@@ -169,7 +169,7 @@ def val_samples(variant: str, val: list[str], shift: tuple[int, int] = (0, 0), c
     samples = []
     for label_file in sorted(LABELS.glob("*.json")):
         data = json.loads(label_file.read_text(encoding="utf-8"))
-        if not data["frames"] or not any(v in data["clip"] for v in val):
+        if not data["frames"] or split_of(data["clip"], val, []) != "val":
             continue
         width, height = int(data["videoWidthPx"]), int(data["videoHeightPx"])
         clip_boxes = [norm_box(b) for f in data["frames"] for b in f["boxes"]]
@@ -275,6 +275,9 @@ def main() -> int:
     error, notes = check_split(clips, args.val, args.exclude)
     if error:
         print(error, file=sys.stderr)
+        return 2
+    if not any(split_of(c, args.val, args.exclude) == "val" for c in clips):
+        print(f"no labeled clip matches --val {', '.join(args.val)}; nothing to score", file=sys.stderr)
         return 2
     for note in notes:
         print(note)

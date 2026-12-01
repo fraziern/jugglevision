@@ -44,3 +44,26 @@ def test_check_split_notes_exclude_matching_nothing() -> None:
 
 def test_check_split_fine() -> None:
     assert check_split(CLIPS, ["A2"], ["_G"]) == (None, [])
+
+
+def test_check_split_empty_substring_is_an_error() -> None:
+    assert check_split(CLIPS, ["A2"], [""])[0] is not None
+    assert check_split(CLIPS, [""], ["_G"])[0] is not None
+
+
+def test_check_split_no_val() -> None:
+    assert check_split(CLIPS, [], ["_G"]) == (None, [])
+
+
+def test_check_split_overlap_later_in_the_list() -> None:
+    error, _ = check_split(CLIPS, ["G3"], ["_G"])
+    assert error is not None and CLIPS[3] in error
+
+
+def test_check_split_notes_every_unmatched_exclude() -> None:
+    _, notes = check_split(CLIPS, [], ["_x", "_G", "_y"])
+    assert [n.split("--exclude ")[1].split(",")[0] for n in notes] == ["_x", "_y"]
+
+
+def test_check_split_error_has_no_notes() -> None:
+    assert check_split(CLIPS, ["G2"], ["_G", "_x"]) == (check_split(CLIPS, ["G2"], ["_G"])[0], [])
