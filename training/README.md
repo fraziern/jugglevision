@@ -14,14 +14,20 @@ On Windows, onnxruntime ≥ 1.2x crashes on `import` (segfault, no message) if t
 
 ### GPU training (optional)
 
-`pip install -r training/requirements.txt` gets PyTorch from PyPI, which on Windows is the CPU-only build (`torch.__version__` ends in `+cpu`). Training works on it, just slowly. With an NVIDIA GPU, replace torch and torchvision with a CUDA build from PyTorch's own index, keeping the same versions and picking a CUDA tag your driver supports (`nvidia-smi` shows the highest CUDA version; a tag like `cu132` means CUDA 13.2; PyTorch only publishes some tags for each version):
+On **Windows**, `pip install -r training/requirements.txt` gets the CPU-only PyTorch from PyPI (`torch.__version__` ends in `+cpu`). Training works on it, just slowly. With an NVIDIA GPU, replace torch and torchvision with a CUDA build from PyTorch's own index:
+
+1. `python -m pip show torch torchvision` gives the installed versions; keep them.
+2. `nvidia-smi` shows the highest CUDA version the driver supports. Pick a CUDA tag at or below it that PyTorch publishes for that torch version (e.g. `cu132` is CUDA 13.2; not every tag exists for every version: `pip install --dry-run` with the pins below tells you).
+3. Install with the tag in all three places (here `cu132`):
 
 ```bash
-python -m pip install --force-reinstall --no-deps "torch==<version>+cu132" "torchvision==<version>+cu132" --index-url https://download.pytorch.org/whl/cu132
+python -m pip install --force-reinstall --no-deps "torch==<torch-version>+cu132" "torchvision==<torchvision-version>+cu132" --index-url https://download.pytorch.org/whl/cu132
 python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
 ```
 
-`train.py` then uses the GPU automatically (Ultralytics' banner shows `CUDA:0`); the ONNX export still runs on the CPU. The CUDA wheels keep PyTorch's BSD-3 license. Don't add the index URL to `requirements.txt`: it would break installs on machines without an NVIDIA GPU.
+`--no-deps` is safe on Windows, where the CUDA wheels bundle their CUDA libraries. On Linux, PyPI's torch already includes CUDA; if you install from PyTorch's index there, leave out `--no-deps` (those wheels depend on `nvidia-*` packages).
+
+`train.py` then uses the GPU automatically (Ultralytics' banner shows `CUDA:0`); the ONNX export still runs on the CPU. **License:** PyTorch itself is BSD-3, but the CUDA builds bundle NVIDIA's CUDA runtime libraries (cuBLAS, cuDNN, ...), which are proprietary, under NVIDIA's redistributable license. They're a local training tool only: nothing from them ships to the browser or into the repo, and the trained weights aren't affected. Don't add the index URL to `requirements.txt`: it would break installs on machines without an NVIDIA GPU, and the default install stays free of proprietary code.
 
 ## Export (SPEC step 1.1)
 
@@ -68,7 +74,7 @@ This writes `fixtures-private/datasets/ball/` (`images/`, `labels/`, `data.yaml`
 
 `train.py` fine-tunes the COCO-pretrained YOLO26n into a single `ball` class, prints the val split's precision, recall and mAP, and exports the best weights to `fixtures-private/models/ball-416.onnx` (same input and `[1, 300, 6]` output as `yolo26n-416.onnx`, class 0 = ball). The run itself (`best.pt`, plots, `results.csv`) is in `fixtures-private/runs/<name>/`. Both stay in `fixtures-private/` because the weights are trained on private footage; publishing them is step 4.4.
 
-Ultralytics runs with `YOLO_OFFLINE=1`, so it sends no usage analytics and downloads no weights (Ultralytics still fetches its plot font, Arial.ttf, once into its settings folder if it's missing; no frames are sent); run `export.py` once first so `training/weights/yolo26n.pt` exists. If the val split is empty, it validates on the training frames and warns that the metrics overstate the model: fine for a first trial, not for 4.3's result. On a CPU (Ryzen 9 5900HS) an epoch takes about 0.13 s per training frame at 416 (109 frames: ~14 s per epoch, 24 min for 100 epochs); on a laptop RTX 3070 it took ~2.7 s per epoch for the same frames at 320.
+Ultralytics runs with `YOLO_OFFLINE=1`, so it sends no usage analytics and downloads no weights (Ultralytics still fetches its plot font, Arial.ttf, once into its settings folder if it's missing; no frames are sent); run `export.py` once first so `training/weights/yolo26n.pt` exists. If the val split is empty, it validates on the training frames and warns that the metrics overstate the model: fine for a first trial, not for 4.3's result. On a CPU (Ryzen 9 5900HS) an epoch takes about 0.13 s per training frame at 416 (109 frames: ~14 s per epoch, 24 min for 100 epochs); on a laptop RTX 3070 the same run takes ~3 s per epoch after ~15 s of startup (about 5 min for 100 epochs).
 
 Options: `--epochs`, `--patience`, `--imgsz` (train and export size), `--batch`, `--device` (`cpu`, `0`), `--name` (run folder), `--base` (another `.pt` in `training/weights/`).
 
