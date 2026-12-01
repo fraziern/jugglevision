@@ -1,5 +1,8 @@
 import type { Box } from '../detect/types';
-import type { BallId, FrameLabel, LabelBox } from './labels';
+import { ballIds, type BallId, type FrameLabel, type LabelBox } from './labels';
+
+/** The lit ball colors, in the labeler's order (every ball id but 'unknown'). */
+const ballColors = ballIds.filter((id): id is Exclude<BallId, 'unknown'> => id !== 'unknown');
 
 /** Which part of a box a drag grabs. */
 export type Handle = 'move' | 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
@@ -116,7 +119,7 @@ export function dragBox(
 export function fillMissingColor(boxes: readonly LabelBox[]): LabelBox[] {
   const unknown = boxes.filter((b) => b.ball === 'unknown');
   const colors = new Set(boxes.filter((b) => b.ball !== 'unknown').map((b) => b.ball));
-  const missing = (['red', 'green', 'blue'] as const).filter((id) => !colors.has(id));
+  const missing = ballColors.filter((id) => !colors.has(id));
   const only = missing[0];
   if (unknown.length !== 1 || boxes.length !== 3 || colors.size !== 2 || only === undefined) {
     return [...boxes];
@@ -124,9 +127,18 @@ export function fillMissingColor(boxes: readonly LabelBox[]): LabelBox[] {
   return boxes.map((b) => (b.ball === 'unknown' ? { ...b, ball: only } : b));
 }
 
+/**
+ * The boxes after deleting box i. Frames not yet accepted also get fillMissingColor;
+ * accepted frames are edited exactly as asked.
+ */
+export function removeBox(boxes: readonly LabelBox[], i: number, accepted: boolean): LabelBox[] {
+  const rest = boxes.filter((_, j) => j !== i);
+  return accepted ? rest : fillMissingColor(rest);
+}
+
 /** The identity for a new box: the first of red/green/blue not yet in the frame. */
 export function nextBallId(boxes: readonly LabelBox[]): BallId {
-  for (const id of ['red', 'green', 'blue'] as const) {
+  for (const id of ballColors) {
     if (!boxes.some((b) => b.ball === id)) return id;
   }
   return 'unknown';

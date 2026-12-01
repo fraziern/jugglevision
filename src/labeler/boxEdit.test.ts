@@ -8,6 +8,7 @@ import {
   mergeDetections,
   nextBallId,
   normalizeBox,
+  removeBox,
 } from './boxEdit';
 import type { BallId, LabelBox } from './labels';
 
@@ -335,8 +336,59 @@ describe('fillMissingColor', () => {
       [b('red', 0, 0, 10, 10), b('red', 20, 0, 30, 10), b('unknown', 40, 0, 50, 10)],
       [b('red', 0, 0, 10, 10), b('green', 20, 0, 30, 10), b('blue', 40, 0, 50, 10)],
       [b('unknown', 0, 0, 10, 10)],
+      // one unknown and two colors, but four balls: not a single missing color
+      [
+        b('red', 0, 0, 10, 10),
+        b('blue', 20, 0, 30, 10),
+        b('red', 40, 0, 50, 10),
+        b('unknown', 60, 0, 70, 10),
+      ],
       [],
     ];
     for (const boxes of cases) expect(fillMissingColor(boxes)).toEqual(boxes);
+  });
+});
+
+describe('fillMissingColor positions', () => {
+  it('fills the unknown wherever it is in the list', () => {
+    const first = fillMissingColor([
+      b('unknown', 0, 0, 10, 10),
+      b('green', 20, 0, 30, 10),
+      b('blue', 40, 0, 50, 10),
+    ]);
+    expect(first.map((x) => x.ball)).toEqual(['red', 'green', 'blue']);
+    const last = fillMissingColor([
+      b('green', 0, 0, 10, 10),
+      b('red', 20, 0, 30, 10),
+      b('unknown', 40, 0, 50, 10),
+    ]);
+    expect(last.map((x) => x.ball)).toEqual(['green', 'red', 'blue']);
+  });
+});
+
+describe('removeBox', () => {
+  const four = [
+    b('red', 0, 0, 10, 10),
+    b('green', 20, 0, 30, 10),
+    b('unknown', 40, 0, 50, 10),
+    b('green', 60, 0, 70, 10), // a duplicate suggestion
+  ];
+
+  it('deletes the box and names a lone unknown on an unaccepted frame', () => {
+    expect(removeBox(four, 3, false)).toEqual([
+      b('red', 0, 0, 10, 10),
+      b('green', 20, 0, 30, 10),
+      b('blue', 40, 0, 50, 10),
+    ]);
+  });
+
+  it('only deletes on an accepted frame', () => {
+    expect(removeBox(four, 3, true)).toEqual(four.slice(0, 3));
+  });
+
+  it('leaves the input untouched', () => {
+    const copy = four.map((x) => ({ ...x }));
+    removeBox(four, 3, false);
+    expect(four).toEqual(copy);
   });
 });

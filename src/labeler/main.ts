@@ -6,7 +6,7 @@
 import {
   carryOver,
   dragBox,
-  fillMissingColor,
+  removeBox,
   hitTest,
   isUsableBox,
   mergeDetections,
@@ -415,13 +415,9 @@ async function suggestFromModel(force: boolean): Promise<void> {
   }
 }
 
-/**
- * Deletes box i. On a frame not yet accepted, a lone 'unknown' box left beside two colors
- * becomes the missing color (fillMissingColor); accepted frames are left as they are.
- */
-function removeBox(i: number): void {
-  const rest = state.boxes.filter((_, j) => j !== i);
-  state.boxes = state.status === 'accepted' ? rest : fillMissingColor(rest);
+/** Deletes box i (see removeBox: unaccepted frames may name a lone unknown) and deselects. */
+function deleteBox(i: number): void {
+  state.boxes = removeBox(state.boxes, i, state.status === 'accepted');
   state.selected = null;
 }
 
@@ -890,7 +886,7 @@ function endDrag(): void {
     const box = state.boxes[drag.index];
     if (box !== undefined && !isUsableBox(box)) {
       // Dragged an edge onto the opposite one: drop the degenerate box.
-      removeBox(drag.index);
+      deleteBox(drag.index);
     }
     edited();
   }
@@ -952,7 +948,7 @@ window.addEventListener('keydown', (e) => {
   } else if (key === 'delete' || key === 'backspace') {
     if (canEdit() && state.selected !== null && state.drag === null) {
       const i = state.selected;
-      removeBox(i);
+      deleteBox(i);
       edited();
     }
   } else if (key >= '1' && key <= '4') {
