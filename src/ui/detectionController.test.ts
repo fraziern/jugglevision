@@ -183,12 +183,18 @@ describe('DetectionController', () => {
     expect(ids).toEqual(['off', 'yolo26n-320', 'yolo26n-416', 'yolo11n-320', 'yolo11n-416']);
   });
 
-  it('"All (debug)" keeps every class of the ball model too', async () => {
+  it('the class menu filters a COCO model but not the ball model (every class is a ball)', async () => {
     const { detector, modelSelect, classSelect } = await readyController();
-    modelSelect.value = 'ball-416';
-    classSelect.value = 'all';
-    modelSelect.dispatchEvent(new Event('change'));
-    expect(detector.configs.at(-1)?.classIds).toBeNull();
+    const classIdsFor = (model: string, classes: string): unknown => {
+      modelSelect.value = model;
+      classSelect.value = classes;
+      modelSelect.dispatchEvent(new Event('change'));
+      return detector.configs.at(-1)?.classIds;
+    };
+    expect(classIdsFor('yolo26n-320', 'balls')).toEqual([32]);
+    expect(classIdsFor('yolo26n-320', 'all')).toBeNull();
+    expect(classIdsFor('ball-416', 'balls')).toBeNull();
+    expect(classIdsFor('ball-416', 'all')).toBeNull();
   });
 
   it('a seek or source switch during model loading does not leave it stuck loading', async () => {
