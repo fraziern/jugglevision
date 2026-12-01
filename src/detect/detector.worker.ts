@@ -8,6 +8,7 @@ import * as ort from 'onnxruntime-web/webgpu';
 // runs both the WebGPU and the WASM (CPU) execution providers.
 import ortWasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url';
 import { createWithFallback } from './backendFallback';
+import { allLimits, gpuLabel } from './gpuInfo';
 import type { Backend, DetectorConfig, FromWorker, ToWorker } from './detector';
 import { computeLetterbox, letterboxPadValue, rgbaToChw } from './letterbox';
 import { loadModel } from './modelLoader';
@@ -29,14 +30,9 @@ async function chooseWebgpuDevice(): Promise<void> {
   try {
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
     if (adapter === null) return;
-    const requiredLimits: Record<string, number> = {};
-    for (const key in adapter.limits) {
-      const value: unknown = adapter.limits[key as keyof GPUSupportedLimits];
-      if (typeof value === 'number') requiredLimits[key] = value;
-    }
     ort.env.webgpu.device = await adapter.requestDevice({
       requiredFeatures: [...adapter.features] as GPUFeatureName[],
-      requiredLimits,
+      requiredLimits: allLimits(adapter.limits),
     });
   } catch (err) {
     console.warn('High-performance WebGPU device unavailable; ORT picks the GPU', err);
@@ -46,11 +42,9 @@ async function chooseWebgpuDevice(): Promise<void> {
 /** "vendor architecture" of the GPU behind ORT's WebGPU device, if the browser says. */
 async function gpuName(): Promise<string | null> {
   try {
-    const info = (await ort.env.webgpu.device).adapterInfo;
-    const name = [info.vendor, info.architecture].filter((s) => s !== '').join(' ');
-    return name !== '' ? name : info.description !== '' ? info.description : null;
+    return gpuLabel((await ort.env.webgpu.device).adapterInfo);
   } catch {
-    return null;
+    return null; // no adapterInfo in this browser
   }
 }
 

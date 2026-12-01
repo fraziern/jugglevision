@@ -52,9 +52,10 @@ describe('postprocess', () => {
   });
 
   it('end-to-end layout: mergeAcrossClasses keeps one box per ball whatever its color', () => {
-    // The same ball named red (0.8) and unknown (0.5), plus a separate blue ball.
+    // The same 20 px ball named red (0.8) and unknown (0.5), 4 px apart (IoU ~0.67, under
+    // the per-class 0.7), plus a separate blue ball.
     const data = new Float32Array([
-      95, 95, 105, 105, 0.8, 0, 96, 95, 106, 105, 0.5, 3, 195, 145, 205, 155, 0.7, 2,
+      90, 90, 110, 110, 0.8, 0, 94, 90, 114, 110, 0.5, 3, 190, 140, 210, 160, 0.7, 2,
     ]);
     const all = { ...defaultPostprocess };
     expect(postprocess(data, [1, 3, 6], lb, 1920, 1080, all)).toHaveLength(3);
@@ -66,6 +67,18 @@ describe('postprocess', () => {
       [0, '0.8'],
       [2, '0.7'],
     ]);
+  });
+
+  it('raw layout: per-class NMS, then the looser merge across classes', () => {
+    const { data, dims } = raw([
+      [100, 100, 20, 20, 0, 0.8], // red
+      [104, 100, 20, 20, 3, 0.5], // the same ball as unknown (IoU ~0.67)
+      [200, 150, 20, 20, 2, 0.7], // blue
+    ]);
+    const opts = { ...defaultPostprocess };
+    expect(postprocess(data, dims, lb, 1920, 1080, opts)).toHaveLength(3);
+    const merged = postprocess(data, dims, lb, 1920, 1080, { ...opts, mergeAcrossClasses: true });
+    expect(merged.map((d) => d.classId)).toEqual([0, 2]);
   });
 
   it('caps the output after dropping padding-only boxes', () => {

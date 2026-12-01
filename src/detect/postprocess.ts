@@ -4,7 +4,7 @@ import { nms } from './nms';
 import type { Box, Detection } from './types';
 
 export interface PostprocessOptions extends DecodeOptions {
-  /** NMS overlap threshold: the raw layout, and mergeAcrossClasses for either layout. */
+  /** Per-class NMS overlap threshold (raw layout; end-to-end has NMS built in). */
   iouThreshold: number;
   maxDetections: number;
   /**
@@ -12,6 +12,11 @@ export interface PostprocessOptions extends DecodeOptions {
    * models: one ball named two colors is still one ball (end-to-end NMS is per class).
    */
   mergeAcrossClasses?: boolean;
+  /**
+   * Overlap threshold for mergeAcrossClasses. Looser than iouThreshold: two color boxes on
+   * a ~20 px ball a few px apart overlap less than 0.7. Matches training/evaluate.py (0.5).
+   */
+  mergeIouThreshold: number;
 }
 
 /** Ultralytics' predict defaults; set classIds per use (e.g. sports ball only). */
@@ -19,6 +24,7 @@ export const defaultPostprocess: PostprocessOptions = {
   minScore: 0.25,
   iouThreshold: 0.7,
   maxDetections: 300,
+  mergeIouThreshold: 0.5,
 };
 
 function clampBox(box: Box, widthPx: number, heightPx: number): Box {
@@ -57,9 +63,7 @@ export function postprocess(
     const box = clampBox(inputToSource(det.box, lb), sourceWidthPx, sourceHeightPx);
     if (box.x2 > box.x1 && box.y2 > box.y1) inFrame.push({ ...det, box });
   }
-  const acrossClasses = opts.mergeAcrossClasses === true;
-  if (raw || acrossClasses) {
-    return nms(inFrame, opts.iouThreshold, opts.maxDetections, acrossClasses); // by score
-  }
-  return inFrame.sort((a, b) => b.score - a.score).slice(0, opts.maxDetections);
+  let kept = raw ? nms(inFrame, opts.iouThreshold) : inFrame;
+  if (opts.mergeAcrossClasses === true) kept = nms(kept, opts.mergeIouThreshold, Infinity, true);
+  return kept.sort((a, b) => b.score - a.score).slice(0, opts.maxDetections);
 }
