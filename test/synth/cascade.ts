@@ -8,8 +8,10 @@
  * parabola from hand height back to hand height: the apex is exactly halfway in time and
  * x, `gPxPerS2 * flightSec² / 8` above the hands.
  *
- * Simplification: a held ball sits at its hand's point (no stacking), and before the first
- * throw ball i waits in hand i % 2, so two balls share a hand at the very start.
+ * Simplifications: a held ball sits exactly at its hand's point (balls in one hand are not
+ * stacked), and before the first throw ball i waits in hand i % 2, so two balls share a hand
+ * at the very start. The throws must stay inside the frame (apex y ≥ 0), which the defaults
+ * allow for 3 balls and barely for 5 (apex at y ≈ 2 px); 7 needs a lower beat or gravity.
  */
 import { ballColorNames } from '../../src/detect/models';
 import type { Detection } from '../../src/detect/types';
@@ -102,9 +104,17 @@ function withDefaults(opts: CascadeOptions): Required<CascadeOptions> {
   ] as const) {
     if (!(value > 0)) throw new RangeError(`${name} must be positive, got ${String(value)}`);
   }
+  if (!(o.handSeparationPx >= 0)) throw new RangeError('handSeparationPx must be ≥ 0');
   if (!(o.dwellBeats >= 0 && o.dwellBeats < balls)) {
     throw new RangeError(
       `dwellBeats must be in [0, ${String(balls)}), got ${String(o.dwellBeats)}`,
+    );
+  }
+  const flightSec = (balls - o.dwellBeats) * o.beatSec;
+  const apexYPx = o.handYPx - (o.gPxPerS2 * flightSec * flightSec) / 8;
+  if (apexYPx < 0) {
+    throw new RangeError(
+      `throws would leave the frame (apex y ${apexYPx.toFixed(0)} px): raise handYPx or lower gPxPerS2, beatSec or the ball count`,
     );
   }
   return o;
@@ -206,7 +216,11 @@ export function observe(frames: readonly SynthFrame[], opts: ObserveOptions = {}
   const every = opts.everyFrames ?? 1;
   const r = opts.ballRadiusPx ?? 10;
   const detectHeld = opts.detectHeld ?? true;
-  const random = seededRandom(opts.seed ?? 1);
+  const seed = opts.seed ?? 1;
+  if (!(sigma >= 0)) throw new RangeError('noiseSigmaPx must be ≥ 0');
+  if (!(r > 0)) throw new RangeError('ballRadiusPx must be positive');
+  if (!Number.isInteger(seed)) throw new RangeError('seed must be an integer');
+  const random = seededRandom(seed);
   const gaussian = (): number =>
     Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
   if (!Number.isInteger(every) || every < 1)
@@ -217,10 +231,12 @@ export function observe(frames: readonly SynthFrame[], opts: ObserveOptions = {}
     if (frame.index % every !== 0) return [];
     const out: Detection[] = [];
     for (const ball of frame.balls) {
-      if (!ball.inFlight && !detectHeld) continue;
-      if (random() < dropProb) continue;
+      // Always draw the same numbers per ball, so changing dropProb (or detectHeld) leaves the
+      // noise on the surviving detections the same for a seed: A/B runs stay comparable.
+      const dropped = random() < dropProb;
       const x = ball.xPx + sigma * gaussian();
       const y = ball.yPx + sigma * gaussian();
+      if (dropped || (!ball.inFlight && !detectHeld)) continue;
       out.push({
         box: { x1: x - r, y1: y - r, x2: x + r, y2: y + r },
         score: 0.9,

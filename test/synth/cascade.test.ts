@@ -24,15 +24,20 @@ describe('generateCascade: peaks', () => {
     expect(highest).toBeGreaterThanOrEqual(apexY - 1e-9);
   });
 
-  it('there is one peak per throw: balls × duration / period, alternating balls in order', () => {
+  it('has one peak per throw whose apex falls inside the run, one beat apart, balls in turn', () => {
     const c = generateCascade({ durationSec: 10 });
-    const byBall = [0, 1, 2].map((id) => c.peaks.filter((p) => p.ballId === id).length);
-    expect(Math.max(...byBall) - Math.min(...byBall)).toBeLessThanOrEqual(1);
-    // consecutive peaks are one beat apart: the cascade's rhythm
+    // flight 2.6 beats = 0.728 s, a ball is thrown every 0.84 s from id × 0.28 s on
+    expect(c.flightSec).toBeCloseTo(0.728, 9);
+    for (const id of [0, 1, 2]) {
+      const expected = Math.floor((10 - 0.364 - id * 0.28) / 0.84) + 1;
+      expect(c.peaks.filter((p) => p.ballId === id)).toHaveLength(expected);
+    }
+    expect(c.peaks).toHaveLength(35);
+    expect(c.peaks.map((p) => p.ballId).slice(0, 6)).toEqual([0, 1, 2, 0, 1, 2]);
     const gaps = c.peaks.slice(1).map((p, i) => p.tSec - (c.peaks[i]?.tSec ?? 0));
     for (const gap of gaps) expect(gap).toBeCloseTo(0.28, 9);
-    // the apex x alternates between the two crossing throws (left→right, right→left)
-    expect(new Set(c.peaks.map((p) => Math.round(p.xPx))).size).toBe(1);
+    // both crossing throws peak midway between the hands
+    expect(c.peaks.every((p) => p.xPx === 640)).toBe(true);
   });
 });
 
@@ -53,19 +58,20 @@ describe('generateCascade: motion', () => {
         const a = c.frames[i - 1]?.balls[id];
         const b = c.frames[i]?.balls[id];
         if (a === undefined || b === undefined) throw new Error('frame missing');
-        expect(Math.hypot(b.xPx - a.xPx, b.yPx - a.yPx)).toBeLessThan(25); // no teleporting
+        expect(Math.hypot(b.xPx - a.xPx, b.yPx - a.yPx)).toBeLessThan(17); // the fastest ball moves ~16 px per frame; no jumps
       }
     }
   });
 
-  it('throws alternate hands and each hand throws every other beat', () => {
-    const c = generateCascade({ durationSec: 5 });
-    const throwHand = (k: number): number => {
-      const id = k % 3;
-      const t = k * 0.28 + 1e-6;
-      return c.stateAt(id, t).xPx < 640 ? 0 : 1; // just after a throw the ball is near its hand
-    };
-    for (let k = 0; k < 12; k++) expect(throwHand(k)).toBe(k % 2);
+  it('throws alternate hands, for 3 and 5 balls', () => {
+    for (const balls of [3, 5]) {
+      const c = generateCascade({ balls, durationSec: 8 });
+      for (let k = 0; k < 2 * balls + 2; k++) {
+        const state = c.stateAt(k % balls, k * 0.28 + 1e-6); // just after throw k
+        expect(state.inFlight).toBe(true);
+        expect(state.xPx < 640 ? 0 : 1).toBe(k % 2); // still near the hand it left
+      }
+    }
   });
 
   it('keeps ball colors and supports 5 balls', () => {
@@ -91,6 +97,9 @@ describe('generateCascade: motion', () => {
     expect(() => generateCascade({ colors: ['red'] })).toThrow(RangeError);
     expect(() => generateCascade({ fps: 0 })).toThrow(RangeError);
     expect(() => generateCascade({ dwellBeats: 3 })).toThrow(RangeError);
+    expect(() => generateCascade({ handSeparationPx: -1 })).toThrow(RangeError);
+    expect(() => generateCascade({ balls: 7 })).toThrow(/leave the frame/);
+    expect(() => generateCascade({ balls: 5 })).not.toThrow(); // apex at y ≈ 2
   });
 });
 
@@ -150,6 +159,35 @@ describe('observe', () => {
   it('validates its options', () => {
     expect(() => observe(frames, { everyFrames: 0 })).toThrow(RangeError);
     expect(() => observe(frames, { dropProb: 1.5 })).toThrow(RangeError);
+    expect(() => observe(frames, { noiseSigmaPx: -1 })).toThrow(RangeError);
+    expect(() => observe(frames, { ballRadiusPx: 0 })).toThrow(RangeError);
+    expect(() => observe(frames, { seed: 1.5 })).toThrow(RangeError);
+  });
+
+  it('dropProb 0 keeps everything and 1 drops everything', () => {
+    expect(observe(frames, { dropProb: 0 }).every((d) => d.length === 3)).toBe(true);
+    expect(observe(frames, { dropProb: 1 }).every((d) => d.length === 0)).toBe(true);
+  });
+
+  it('changing dropProb leaves the noise on the surviving detections unchanged', () => {
+    const none = observe(frames, { noiseSigmaPx: 2, seed: 5 });
+    const some = observe(frames, { noiseSigmaPx: 2, seed: 5, dropProb: 0.5 });
+    let compared = 0;
+    some.forEach((dets, i) => {
+      for (const d of dets) {
+        expect(none[i]).toContainEqual(d);
+        compared++;
+      }
+    });
+    expect(compared).toBeGreaterThan(100);
+  });
+
+  it('everyFrames and detectHeld combine', () => {
+    const dets = observe(frames, { everyFrames: 2, detectHeld: false });
+    dets.forEach((d, i) => {
+      const flying = frames[i]?.balls.filter((b) => b.inFlight).length ?? 0;
+      expect(d).toHaveLength(i % 2 === 0 ? flying : 0);
+    });
   });
 });
 
