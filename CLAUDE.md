@@ -65,7 +65,7 @@ training/              # Python fine-tuning scripts (not shipped)
 - TypeScript `strict`; no `any` in `track/` or `game/`.
 - No UI framework for MVP — vanilla TS + Canvas 2D.
 - Small, focused modules; name units in variables (`radiusPx`, `gPxPerS2`, `tSec`).
-- **US English everywhere**: code, comments, UI text, docs and commit messages (e.g. "color", "center", "labeler", "license", "normalize", "gray", not "colour", "centre", "labeller", "licence", "normalise", "grey").
+- **US English everywhere**: code, comments, UI text, docs and commit messages (e.g. "color", "center", "labeler", "license", "normalize", "gray", not "colour", "centre", "labeller", "licence", "normalise", "grey"). Names we don't control (third-party APIs, options, quoted text) stay as they are.
 - The project is **AGPL-3.0** (it uses Ultralytics YOLO). Dependencies must be AGPL-compatible (MIT/Apache/BSD/LGPL/GPL-3.0/AGPL-3.0); flag anything proprietary, non-commercial, or GPL-2.0-only before adding it — this includes model weights and datasets.
 - Keep source and fine-tuned weights publishable: no secrets, private data, or unlicensed footage in the repo.
 - Privacy: no network calls with video or frames. Everything stays on-device.
