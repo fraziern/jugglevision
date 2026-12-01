@@ -172,6 +172,16 @@ Each step is small, self-contained, and ends with a **Done when** check that can
   *Done when:* ≥ 300 accepted frames for a first fine-tune, covering lights on and dim (B1), LEDs off (E1), balls in flight with motion blur, in hands, and some empty frames; grow toward 1,000 if 4.3's recall falls short.
 - **4.3 Fine-tune.** `training/train.py` trains a single "ball" class from YOLO26n (the default until 1.4 benchmarks the alternatives); evaluates mAP and recall against the pretrained model on a held-out clip. It runs Ultralytics offline and writes the run and `ball-<S>.onnx` to `fixtures-private/` (trained on private footage). *Script written 2026-11-30 (used for the trial models of 4.2); the pretrained comparison is still to do.*
   *Done when:* fine-tuned recall beats pretrained on the held-out clip; results go in `training/README.md`.
+  *Experiment (2026-11-30, `training/experiments/detector_inputs.py`):* 333 train / 36 val frames (A2 held out, 108 balls), YOLO26n, 100 epochs, scored at score ≥ 0.25, IoU ≥ 0.5:
+
+  | Variant | Recall | Precision | Center error | Notes |
+  | --- | --- | --- | --- | --- |
+  | full frame, 416, `ball` | 0.926 | 0.990 | 1.9 px | baseline |
+  | 720 px crop, 416, `ball` | 0.944 | 1.000 | 1.7 px | crop placed from the val labels (optimistic) |
+  | 720 px crop, 320, `ball` | 0.926 | 1.000 | 1.5 px | same recall as the baseline at a smaller input |
+  | full frame, 416, red/green/blue/unknown | 0.907 | 0.980 | 1.9 px | color right for 99.0% of found balls |
+
+  Findings: the differences in recall (2 balls of 108) are within noise; full-frame 416 already finds ~93% despite ~9 px balls. Cropped models tolerate a shifted crop (±80 px) and other zooms (560/960 px crops) with the same ~93% of *visible* balls found; what they lose is balls the crop cuts off (7 of 108 when shifted down or at 560 px, i.e. high throws). So a crop mainly buys speed (320 input), and its risk is placement: in the product it must follow the tracks with a full-frame fallback, not a fixed window. Color classes give identity almost for free on lit clips. All fixtures share one camera position, zoom and room, so none of this measures other setups. Not yet decided.
 - **4.4 Ship the model.** Export to ONNX and swap it in via the `Detector` interface (selectable); re-run 1.4 benchmark and 2.8/3.8 evals; publish the weights (repo or release).
   *Done when:* eval metrics are equal or better than pretrained at ≥ 50 fps; the weights are public.
 
