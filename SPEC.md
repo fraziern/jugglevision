@@ -153,7 +153,7 @@ Each step is small, self-contained, and ends with a **Done when** check that can
 - **2.2 Gravity Kalman filter (pure).** State `[x, y, vx, vy]` with constant-gravity control input; predict/update with variable `dtSec`.
   *Done when:* on noisy synthetic data, position RMSE is below the measurement noise, and the predicted position 3 frames ahead is within 1 ball radius.
 
-  *Done (2026-12-01):* `src/track/gravityKalman.ts` (per-axis 2×2 covariance, gravity as control input on y, `predictAt` for look-ahead). On a 60 s synthetic cascade (60 fps, 2 px noise) the position RMSE is 0.91 px (raw 2.0) and the worst 3-frame-ahead error is 9.0 px against a 10 px radius.
+  *Done (2026-12-01):* `src/track/gravityKalman.ts` (per-axis 2×2 covariance, gravity as control input on y, `predictAt` for look-ahead). On a 60 s synthetic cascade (60 fps, 2 px noise) the position RMSE is 0.91 px (raw 2.0) and the worst 3-frame-ahead error is 9.0 px against a 10 px radius (seed-dependent margin). Both measured on in-flight frames after the first 5 of each flight; throws and catches restart the filter.
 - **2.3 Track manager, detector-only.** Birth from detections, Hungarian association on predicted position, dormant state for held balls, death after M missed frames. Overlay shows track IDs + trails.
   *Done when:* the synthetic 3-ball cascade with 30% dropped detections keeps 3 stable IDs; IDs look stable on a fixture clip.
 - **2.4 Color learning.** Each track learns its LED's HSV signature from pixels inside its detection boxes; the overlay shows a color swatch per track.

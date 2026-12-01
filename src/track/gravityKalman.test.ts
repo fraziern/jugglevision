@@ -142,3 +142,58 @@ describe('GravityKalman: mechanics', () => {
     }).toThrow(RangeError);
   });
 });
+
+describe('GravityKalman: robustness', () => {
+  it('a known initial velocity is trusted more than an unknown one', () => {
+    const known = new GravityKalman();
+    known.init(0, 0, 100, 0);
+    const unknown = new GravityKalman();
+    unknown.init(0, 0);
+    known.predict(0.1);
+    unknown.predict(0.1);
+    expect(known.positionSigmaPx.x).toBeLessThan(unknown.positionSigmaPx.x);
+  });
+
+  it('a larger sigmaPx moves the estimate less', () => {
+    const make = (sigma: number): number => {
+      const kf = new GravityKalman();
+      kf.init(0, 0, 0, 0);
+      kf.predict(1 / 60);
+      kf.update(10, 0, sigma);
+      return kf.state.xPx;
+    };
+    expect(make(10)).toBeLessThan(make(1));
+  });
+
+  it('rejects non-finite coordinates', () => {
+    const kf = new GravityKalman();
+    expect(() => {
+      kf.init(NaN, 0);
+    }).toThrow(RangeError);
+    kf.init(0, 0);
+    expect(() => {
+      kf.update(0, Infinity);
+    }).toThrow(RangeError);
+  });
+
+  it('converges after a catch/throw velocity jump, even with a wrong gravity', () => {
+    for (const g of [2400, 1800]) {
+      const kf = new GravityKalman({ gPxPerS2: g, measurementSigmaPx: 2, accelSigmaPxPerS2: 400 });
+      const dt = 1 / 60;
+      kf.init(0, 500, 0, 0);
+      // true motion: still for 20 frames, then a throw straight up at 1000 px/s under 2400
+      let y = 500;
+      let vy = 0;
+      let lastErr = Infinity;
+      for (let i = 0; i < 60; i++) {
+        if (i === 20) vy = -1000;
+        y += vy * dt + 0.5 * 2400 * dt * dt;
+        vy += 2400 * dt;
+        kf.predict(dt);
+        kf.update(0, y);
+        lastErr = Math.abs(kf.state.yPx - y);
+      }
+      expect(lastErr).toBeLessThan(3);
+    }
+  });
+});

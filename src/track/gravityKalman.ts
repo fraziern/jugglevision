@@ -20,6 +20,8 @@ export interface GravityKalmanOptions {
   accelSigmaPxPerS2?: number;
   /** Std. dev. of the initial velocity when it is not given. Default 1500 px/s. */
   initialVelocitySigmaPxPerS?: number;
+  /** Std. dev. of a velocity passed to `init`. Default 20 px/s. */
+  knownVelocitySigmaPxPerS?: number;
 }
 
 export interface KalmanState {
@@ -38,7 +40,7 @@ interface Axis {
   vv: number;
 }
 
-function positive(name: string, value: number, allowZero = false): number {
+function requireNumber(name: string, value: number, allowZero = false): number {
   if (!Number.isFinite(value) || value < 0 || (!allowZero && value === 0)) {
     throw new RangeError(
       `${name} must be ${allowZero ? 'non-negative' : 'positive'}: ${String(value)}`,
@@ -66,15 +68,18 @@ export class GravityKalman {
   private readonly rPx2: number;
   private readonly q: number;
   private readonly initialVelVar: number;
+  private readonly knownVelVar: number;
   private x: Axis | undefined;
   private y: Axis | undefined;
 
   constructor(opts: GravityKalmanOptions = {}) {
-    this.gPxPerS2 = positive('gPxPerS2', opts.gPxPerS2 ?? 2400, true);
-    this.rPx2 = positive('measurementSigmaPx', opts.measurementSigmaPx ?? 2) ** 2;
-    this.q = positive('accelSigmaPxPerS2', opts.accelSigmaPxPerS2 ?? 100, true) ** 2;
+    this.knownVelVar =
+      requireNumber('knownVelocitySigmaPxPerS', opts.knownVelocitySigmaPxPerS ?? 20) ** 2;
+    this.gPxPerS2 = requireNumber('gPxPerS2', opts.gPxPerS2 ?? 2400, true);
+    this.rPx2 = requireNumber('measurementSigmaPx', opts.measurementSigmaPx ?? 2) ** 2;
+    this.q = requireNumber('accelSigmaPxPerS2', opts.accelSigmaPxPerS2 ?? 100, true) ** 2;
     this.initialVelVar =
-      positive('initialVelocitySigmaPxPerS', opts.initialVelocitySigmaPxPerS ?? 1500) ** 2;
+      requireNumber('initialVelocitySigmaPxPerS', opts.initialVelocitySigmaPxPerS ?? 1500) ** 2;
   }
 
   get initialized(): boolean {
@@ -87,7 +92,7 @@ export class GravityKalman {
 
   /** Feed back a better gravity estimate (SPEC 2.7). */
   setGravity(gPxPerS2: number): void {
-    this.gPxPerS2 = positive('gPxPerS2', gPxPerS2, true);
+    this.gPxPerS2 = requireNumber('gPxPerS2', gPxPerS2, true);
   }
 
   /**
@@ -95,16 +100,18 @@ export class GravityKalman {
    * variance is large so the first updates pull it in quickly.
    */
   init(xPx: number, yPx: number, vxPxPerS?: number, vyPxPerS?: number): void {
+    requireNumber('xPx', Math.abs(xPx), true);
+    requireNumber('yPx', Math.abs(yPx), true);
     const known = vxPxPerS !== undefined && vyPxPerS !== undefined;
-    const vv = known ? this.rPx2 * 100 : this.initialVelVar;
+    const vv = known ? this.knownVelVar : this.initialVelVar;
     this.x = { pos: xPx, vel: vxPxPerS ?? 0, pp: this.rPx2, pv: 0, vv };
     this.y = { pos: yPx, vel: vyPxPerS ?? 0, pp: this.rPx2, pv: 0, vv };
   }
 
-  /** Advance the state by `dtSec` (> 0 or 0). */
+  /** Advance the state by `dtSec` (>= 0). */
   predict(dtSec: number): void {
     const { x, y } = this.require();
-    positive('dtSec', dtSec, true);
+    requireNumber('dtSec', dtSec, true);
     this.x = predictAxis(x, dtSec, 0, this.q);
     this.y = predictAxis(y, dtSec, this.gPxPerS2, this.q);
   }
@@ -112,7 +119,9 @@ export class GravityKalman {
   /** Correct with a measured center; `sigmaPx` overrides the default measurement noise. */
   update(xPx: number, yPx: number, sigmaPx?: number): void {
     const { x, y } = this.require();
-    const r = sigmaPx === undefined ? this.rPx2 : positive('sigmaPx', sigmaPx) ** 2;
+    requireNumber('xPx', Math.abs(xPx), true);
+    requireNumber('yPx', Math.abs(yPx), true);
+    const r = sigmaPx === undefined ? this.rPx2 : requireNumber('sigmaPx', sigmaPx) ** 2;
     this.x = updateAxis(x, xPx, r);
     this.y = updateAxis(y, yPx, r);
   }
@@ -131,7 +140,7 @@ export class GravityKalman {
   /** The state `horizonSec` ahead, without changing the filter. */
   predictAt(horizonSec: number): KalmanState {
     const { x, y } = this.require();
-    positive('horizonSec', horizonSec, true);
+    requireNumber('horizonSec', horizonSec, true);
     const px = predictAxis(x, horizonSec, 0, this.q);
     const py = predictAxis(y, horizonSec, this.gPxPerS2, this.q);
     return { xPx: px.pos, yPx: py.pos, vxPxPerS: px.vel, vyPxPerS: py.vel };
