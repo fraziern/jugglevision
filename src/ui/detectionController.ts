@@ -1,4 +1,5 @@
 import type { Backend, DetectionResult, Detector, DetectorReady } from '../detect/detector';
+import { integratedGpuHint } from '../detect/gpuInfo';
 import { computeLetterbox } from '../detect/letterbox';
 import {
   ballClassIds,
@@ -121,6 +122,8 @@ export class DetectionController {
         status += ' (fallback)';
         console.warn(`Detector fell back to WASM: ${ready.fallbackReason}`);
       }
+      const hint = integratedGpuHint(ready.gpu, navigator.userAgent);
+      if (hint !== null) status += ` · ${hint}`;
       this.setStatus(status);
     } catch (err) {
       if (gen !== this.configGen || err instanceof DetectorResetError) return;

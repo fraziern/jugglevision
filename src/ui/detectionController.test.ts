@@ -224,6 +224,20 @@ describe('DetectionController', () => {
     expect(controller.hudLines()[0]).toEqual(['detector', 'webgpu (nvidia ampere) · yolo26n-320']);
   });
 
+  it('adds a hint to the detector line when WebGPU likely runs on an integrated GPU', async () => {
+    const ua = vi
+      .spyOn(navigator, 'userAgent', 'get')
+      .mockReturnValue('Mozilla/5.0 (Windows NT 10.0)');
+    const { controller, detector } = setup();
+    const configuring = controller.configure();
+    detector.inits[0]?.resolve({ ...readyInfo, gpu: 'amd gcn-5' });
+    await configuring;
+    expect(controller.hudLines()[0]?.[1]).toMatch(
+      /^webgpu \(amd gcn-5\) · yolo26n-320 · likely integrated GPU/,
+    );
+    ua.mockRestore();
+  });
+
   it('keeps one detection in flight even across seeks, and drops pre-seek results', async () => {
     const { controller, detector, video } = await readyController();
     controller.detectFrame(video, 1);
