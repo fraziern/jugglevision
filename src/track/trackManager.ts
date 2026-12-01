@@ -36,6 +36,8 @@ export interface TrackManagerOptions {
   heldSpeedPxPerS?: number;
   /** How long a dormant track is kept. Default 5 s. */
   dormantTimeoutSec?: number;
+  /** An active or tentative track without a detection for this long is dropped (or goes dormant if held). Default 0.5 s. */
+  maxCoastSec?: number;
   /** A track whose detections stay within this radius for `holdWindowSec` is held. Default 5 px. */
   holdRadiusPx?: number;
   /** A matched detection farther than this from the prediction means the motion model broke (a throw, a catch): the filter restarts on it. Default 12 px. */
@@ -108,6 +110,7 @@ export class TrackManager {
   private readonly confirmHits: number;
   private readonly heldSpeedPxPerS: number;
   private readonly dormantTimeoutSec: number;
+  private readonly maxCoastSec: number;
   private readonly trailSec: number;
   private readonly holdRadiusPx: number;
   private readonly holdWindowSec: number;
@@ -127,6 +130,7 @@ export class TrackManager {
     if (!Number.isInteger(this.maxMissedRounds))
       throw new RangeError('maxMissedRounds must be an integer');
     this.dormantTimeoutSec = opts.dormantTimeoutSec ?? 5;
+    this.maxCoastSec = opts.maxCoastSec ?? 0.5;
     this.trailSec = opts.trailSec ?? 1;
     this.holdRadiusPx = opts.holdRadiusPx ?? 5;
     this.holdWindowSec = opts.holdWindowSec ?? 0.15;
@@ -137,6 +141,7 @@ export class TrackManager {
       ['dormantGatePx', this.dormantGatePx],
       ['maxMissedRounds', this.maxMissedRounds],
       ['dormantTimeoutSec', this.dormantTimeoutSec],
+      ['maxCoastSec', this.maxCoastSec],
       ['heldSpeedPxPerS', this.heldSpeedPxPerS],
       ['trailSec', this.trailSec],
       ['holdRadiusPx', this.holdRadiusPx],
@@ -167,6 +172,9 @@ export class TrackManager {
       if (t.status !== 'dormant') {
         t.kf.predict(tSec - t.tSec, !t.held);
         t.tSec = tSec;
+        // No detection for too long (the detector stalled or lost the ball): a model that
+        // keeps falling under gravity is no longer a guess worth showing.
+        if (tSec - t.lastHitSec > this.maxCoastSec) t.status = t.held ? 'dormant' : 'dead';
       }
       const s = t.kf.state;
       t.trail.push({ tSec, xPx: s.xPx, yPx: s.yPx });
@@ -174,6 +182,7 @@ export class TrackManager {
         t.trail.shift();
       }
     }
+    this.tracks_ = this.tracks_.filter((t) => t.status !== 'dead');
   }
 
   /** One detector round for the frame at `detTSec` (≤ the current time). */

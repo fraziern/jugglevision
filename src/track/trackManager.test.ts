@@ -229,3 +229,28 @@ describe('TrackManager: lifecycle', () => {
     expect(() => new TrackManager({ maxMissedRounds: 2.5 })).toThrow(RangeError);
   });
 });
+
+describe('TrackManager: coasting', () => {
+  it('drops a moving track when no detection round arrives for too long', () => {
+    const m = new TrackManager({ maxCoastSec: 0.5 });
+    let t = 0;
+    for (let i = 0; i < 10; i++, t += 1 / 60) {
+      m.advance(t);
+      m.ingest(t, [det(300, 800 - 20 * i)]); // rising fast
+    }
+    expect(m.tracks).toHaveLength(1);
+    for (let i = 0; i < 40; i++, t += 1 / 60) m.advance(t); // the detector has gone quiet
+    expect(m.tracks).toHaveLength(0);
+  });
+
+  it('a held ball goes dormant instead when the detector goes quiet', () => {
+    const m = new TrackManager({ maxCoastSec: 0.5 });
+    let t = 0;
+    for (let i = 0; i < 20; i++, t += 1 / 60) {
+      m.advance(t);
+      m.ingest(t, [det(300, 500)]);
+    }
+    for (let i = 0; i < 60; i++, t += 1 / 60) m.advance(t);
+    expect(m.tracks.map((x) => x.status)).toEqual(['dormant']);
+  });
+});
