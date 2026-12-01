@@ -7,8 +7,14 @@
  * over the launch (and ignoring the flag). Uses the running dev server if there is one,
  * else starts it here (Ctrl+C stops it). Dev convenience only: nothing here is deployed.
  *
- * Env: CHROME (path to chrome.exe or another Chromium browser), JUGGLE_URL (default
- * http://localhost:5173/).
+ * The window is an app window (--app: no tabs or URL bar), so pass the page to open:
+ *   npm run open:gpu                       the app
+ *   npm run open:gpu -- benchmark.html     the detector benchmark
+ *   npm run open:gpu -- labeler.html       the ball labeler
+ *   npm run open:gpu -- "?clip=/fixtures-private/<clip>.mp4"
+ *
+ * Env: CHROME (path to chrome.exe or another Chromium browser), JUGGLE_URL (dev server,
+ * default http://localhost:5173/).
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -29,6 +35,12 @@ export function chromeCandidates(env: NodeJS.ProcessEnv, platform: NodeJS.Platfo
     return ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'];
   }
   return ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium'];
+}
+
+/** The page to open: `page` (a path or ?query) on the dev server, or the server's root. */
+export function pageUrl(serverUrl: string, page: string | undefined): string {
+  if (page === undefined || page === '') return serverUrl;
+  return new URL(page.replace(/^\/+/, ''), serverUrl).href;
 }
 
 /** Chrome arguments: high-performance GPU, a separate profile, the app in its own window. */
@@ -73,6 +85,7 @@ async function main(): Promise<number> {
     console.log('Dev server started here; Ctrl+C stops it.');
   }
 
+  url = pageUrl(url, process.argv[2]);
   const home = process.env.LOCALAPPDATA ?? process.env.HOME ?? '.';
   const profileDir = path.join(home, 'juggle-horse-chrome');
   const child = spawn(chrome, chromeArgs(url, profileDir), { detached: true, stdio: 'ignore' });
