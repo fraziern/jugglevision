@@ -194,7 +194,11 @@ def val_samples(variant: str, val: list[str], shift: tuple[int, int] = (0, 0), c
                     dropped += 1
                     if visible:
                         partial.append(box)
-            samples.append({"image": image, "truth": truth, "partial": partial, "dropped": dropped})
+            applied = (0, 0)
+            if cfg["crop"] and clip_boxes:
+                cx0, cy0, _ = crop_window(clip_boxes, width, height, crop_px=crop_px)
+                applied = (x0 - cx0, y0 - cy0)  # the requested shift, limited by the frame edge
+            samples.append({"image": image, "truth": truth, "partial": partial, "dropped": dropped, "applied": applied})
     return samples
 
 
@@ -285,8 +289,12 @@ def main() -> int:
         shifts = [(0, 0)]
         if cfg["crop"]:
             shifts += [(SHIFT_PX, 0), (-SHIFT_PX, 0), (0, SHIFT_PX), (0, -SHIFT_PX)]
-        shifted = [r] + [evaluate(trained, val_samples(variant, args.val, sh), cfg["imgsz"], args.device) for sh in shifts[1:]]
-        r["shifts"] = [{"shift": sh, **{k: x[k] for k in ("recall", "fn", "fp", "cut_off")}} for sh, x in zip(shifts, shifted)]
+        shift_samples = [val_samples(variant, args.val, sh) for sh in shifts]
+        shifted = [r] + [evaluate(trained, sm, cfg["imgsz"], args.device) for sm in shift_samples[1:]]
+        r["shifts"] = [
+            {"requested": sh, "applied": sm[0]["applied"] if sm else (0, 0), **{k: x[k] for k in ("recall", "fn", "fp", "cut_off")}}
+            for sh, sm, x in zip(shifts, shift_samples, shifted)
+        ]
         r["recall_mean_shifted"] = statistics.fmean(x["recall"] for x in shifted)
         r["recall_worst_shifted"] = min(x["recall"] for x in shifted)
         r["f1_worst_shifted"] = min(x["f1"] for x in shifted)
@@ -313,7 +321,7 @@ def main() -> int:
                 print(f"{v} with a {side} px crop (training: {CROP_PX}): recall {z['recall']:.3f}  "
                       f"precision {z['precision']:.3f}  F1 {z['f1']:.3f}  ({z['fn']} missed, {z['cut_off']} of them cut off by the crop; {z['fp']} false)")
         for x in r.get("shifts", [])[1:]:
-            print(f"{v} with the crop shifted {x['shift']}: recall {x['recall']:.3f}  ({x['fn']} missed, {x['cut_off']} of them cut off; {x['fp']} false)")
+            print(f"{v} with the crop shifted {x['requested']} (applied {x['applied']}): recall {x['recall']:.3f}  ({x['fn']} missed, {x['cut_off']} of them cut off; {x['fp']} false)")
     (FIXTURES / "runs" / "exp-detector-inputs.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
     return 0
 
