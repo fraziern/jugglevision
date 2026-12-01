@@ -146,19 +146,31 @@ export function carryOver(
 }
 
 /**
+ * A model detection with the ball the model named: its color class, or 'unknown' (an unlit
+ * ball, or a single-class model).
+ */
+export type ModelBox = Box & { ball: BallId };
+
+/** Both identities are known and differ, so they can't be the same ball. */
+function conflicting(a: BallId, b: BallId): boolean {
+  return a !== 'unknown' && b !== 'unknown' && a !== b;
+}
+
+/**
  * Combines model detections with the boxes already on a frame (carried over, or the user's).
  * Each existing box takes the nearest unclaimed detection within its reach (twice its larger
  * side, at least minReachPx, between centers): the detection's position with the box's ball.
  * Then boxes still unmatched take the nearest leftover detection within maxJumpPx: a fast ball
  * can outrun a carried-over guess, and a stale box plus an 'unknown' duplicate is worse. The
  * cap keeps a false positive elsewhere in the frame from taking a missed ball's identity.
- * Boxes left over stay as they are (the model may have missed a ball); detections left over
- * are added as 'unknown' (the model has one class, no identities). Existing boxes keep their
+ * A box and a detection with different known colors never match. A matched 'unknown' box
+ * takes the detection's color. Boxes left over stay as they are (the model may have missed a
+ * ball); detections left over are added with the model's ball. Existing boxes keep their
  * indices; new ones are appended.
  */
 export function mergeDetections(
   current: readonly LabelBox[],
-  detected: readonly Box[],
+  detected: readonly ModelBox[],
   maxJumpPx: number,
   minReachPx = 60,
 ): LabelBox[] {
@@ -170,7 +182,7 @@ export function mergeDetections(
     detected.forEach((det, j) => {
       const [dx, dy] = center(det);
       const d = Math.hypot(dx - cx, dy - cy);
-      if (d <= reach) pairs.push({ i, j, d });
+      if (d <= reach && !conflicting(box.ball, det.ball)) pairs.push({ i, j, d });
     });
   });
   const matchOf = new Map<number, number>(); // current index -> detection index
@@ -189,7 +201,7 @@ export function mergeDetections(
     if (matchOf.has(i)) return;
     const [cx, cy] = center(box);
     detected.forEach((det, j) => {
-      if (claimed.has(j)) return;
+      if (claimed.has(j) || conflicting(box.ball, det.ball)) return;
       const [dx, dy] = center(det);
       const d = Math.hypot(dx - cx, dy - cy);
       if (d <= maxJumpPx) leftovers.push({ i, j, d });
@@ -200,11 +212,17 @@ export function mergeDetections(
     const det = detected[matchOf.get(i) ?? -1];
     return det === undefined
       ? { ...box }
-      : { ball: box.ball, x1: det.x1, y1: det.y1, x2: det.x2, y2: det.y2 };
+      : {
+          ball: box.ball === 'unknown' ? det.ball : box.ball,
+          x1: det.x1,
+          y1: det.y1,
+          x2: det.x2,
+          y2: det.y2,
+        };
   });
   detected.forEach((det, j) => {
     if (!claimed.has(j))
-      merged.push({ ball: 'unknown', x1: det.x1, y1: det.y1, x2: det.x2, y2: det.y2 });
+      merged.push({ ball: det.ball, x1: det.x1, y1: det.y1, x2: det.x2, y2: det.y2 });
   });
   return merged;
 }

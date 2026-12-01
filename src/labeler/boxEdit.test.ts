@@ -8,7 +8,7 @@ import {
   nextBallId,
   normalizeBox,
 } from './boxEdit';
-import type { LabelBox } from './labels';
+import type { BallId, LabelBox } from './labels';
 
 const W = 1920;
 const H = 1080;
@@ -119,7 +119,13 @@ describe('boxEdit', () => {
 
 describe('mergeDetections', () => {
   const J = 330; // maxJumpPx: 15% of a 1080p frame's diagonal, as the labeler uses
-  const det = (x1: number, y1: number, x2: number, y2: number) => ({ x1, y1, x2, y2 });
+  const det = (x1: number, y1: number, x2: number, y2: number, ball: BallId = 'unknown') => ({
+    ball,
+    x1,
+    y1,
+    x2,
+    y2,
+  });
 
   it('moves each box to its nearest detection, keeping the ball', () => {
     const current = [b('red', 100, 100, 120, 120), b('green', 300, 100, 320, 120)];
@@ -186,5 +192,38 @@ describe('mergeDetections', () => {
 
   it('with no boxes yet, every detection is unknown', () => {
     expect(mergeDetections([], [det(1, 2, 11, 12)], J)).toEqual([b('unknown', 1, 2, 11, 12)]);
+  });
+
+  describe('with a color model', () => {
+    it('a detection of another color goes to the box of its own color, though farther', () => {
+      const current = [b('red', 100, 100, 120, 120), b('green', 140, 100, 160, 120)];
+      // Green detection 5 px from red's center, 35 px from green's.
+      const merged = mergeDetections(current, [det(105, 100, 125, 120, 'green')], J);
+      expect(merged).toEqual([b('red', 100, 100, 120, 120), b('green', 105, 100, 125, 120)]);
+    });
+
+    it('never matches different known colors, even as a leftover', () => {
+      const red = b('red', 100, 100, 120, 120);
+      expect(mergeDetections([red], [det(200, 100, 220, 120, 'blue')], J)).toEqual([
+        red,
+        b('blue', 200, 100, 220, 120),
+      ]);
+    });
+
+    it("an 'unknown' box takes the detection's color; a known one keeps its own", () => {
+      const current = [b('unknown', 100, 100, 120, 120), b('blue', 500, 100, 520, 120)];
+      const merged = mergeDetections(
+        current,
+        [det(102, 100, 122, 120, 'red'), det(502, 100, 522, 120, 'unknown')],
+        J,
+      );
+      expect(merged).toEqual([b('red', 102, 100, 122, 120), b('blue', 502, 100, 522, 120)]);
+    });
+
+    it('adds leftover detections with their color', () => {
+      expect(mergeDetections([], [det(1, 2, 11, 12, 'green')], J)).toEqual([
+        b('green', 1, 2, 11, 12),
+      ]);
+    });
   });
 });

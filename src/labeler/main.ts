@@ -9,6 +9,7 @@ import {
   hitTest,
   isUsableBox,
   mergeDetections,
+  type ModelBox,
   nextBallId,
   normalizeBox,
   type Handle,
@@ -29,6 +30,7 @@ import {
   emptyLabels,
   findFrame,
   frameKey,
+  modelBallIds,
   previousFrames,
   removeFrame,
   totalText,
@@ -41,7 +43,6 @@ import { frameIndexAt, frameTimesFromMoov, seekTimeFor } from './mp4Index';
 import { fitView, pan, toVideo, zoomAt } from './viewTransform';
 import { formatTimeSec } from '../ui/format';
 import { computeLetterbox } from '../detect/letterbox';
-import type { Box } from '../detect/types';
 import { WorkerDetector } from '../detect/workerDetector';
 
 function byId<T extends HTMLElement>(id: string, type: new () => T): T {
@@ -296,25 +297,44 @@ function enterFrame(): void {
 
 // --- model suggestions (SPEC 4.2: a trial model from training/train.py pre-boxes frames) --
 
-/** Latest trial model; train.py writes it. Dev server only, like the clips. */
-const suggestModel = { url: '/fixtures-private/models/ball-416.onnx', inputSizePx: 416 };
+/** Latest trial model and its class names; train.py writes both. Dev server only, like the clips. */
+const suggestModel = {
+  url: '/fixtures-private/models/ball-416.onnx',
+  namesUrl: '/fixtures-private/models/ball-416.json',
+  inputSizePx: 416,
+};
 const detector = new WorkerDetector();
 let modelReady = false;
+/** The ball each model class id stands for; a model without a names file has one class. */
+let modelBalls: readonly BallId[] = ['unknown'];
 /** Status line while the model works; a failed run shows its error until the next success. */
 let modelStatusText = '';
 /** Bumped per request so only the latest model result is applied. */
 let suggestSeq = 0;
 
+/** The model's class names file, or null if there's none (an older single-class model). */
+async function loadModelBalls(): Promise<BallId[] | null> {
+  try {
+    const res = await fetch(suggestModel.namesUrl);
+    // The dev server may answer a missing file with the HTML page, so parse failures are "none".
+    return res.ok ? modelBallIds(await res.json()) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function initModel(): Promise<void> {
   try {
+    modelBalls = (await loadModelBalls()) ?? ['unknown'];
     const ready = await detector.init({
       modelUrl: suggestModel.url,
       inputSizePx: suggestModel.inputSizePx,
       backend: 'webgpu',
-      classIds: [0], // the fine-tuned model's only class: ball
+      classIds: modelBalls.map((_, i) => i),
     });
     modelReady = true;
-    modelStatusText = `Model: ball-${String(suggestModel.inputSizePx)} (${ready.backend})`;
+    const kind = modelBalls.some((ball) => ball !== 'unknown') ? 'colors' : 'one class';
+    modelStatusText = `Model: ball-${String(suggestModel.inputSizePx)}, ${kind} (${ready.backend})`;
     el.modelStatus.textContent = modelStatusText;
     if (el.modelAuto.checked && (state.status === 'suggested' || state.status === 'none')) {
       void suggestFromModel(false);
@@ -332,8 +352,8 @@ function isPaused(): boolean {
   return video.paused;
 }
 
-/** Ball boxes the model finds in the frame on screen, in video pixels. */
-async function detectBoxes(tSec: number): Promise<Box[]> {
+/** Ball boxes the model finds in the frame on screen, in video pixels, with its colors. */
+async function detectBoxes(tSec: number): Promise<ModelBox[]> {
   const { w, h } = videoSize();
   const lb = computeLetterbox(w, h, suggestModel.inputSizePx);
   const bitmap = await createImageBitmap(video, {
@@ -342,7 +362,7 @@ async function detectBoxes(tSec: number): Promise<Box[]> {
     resizeQuality: 'medium',
   });
   const result = await detector.detect(bitmap, tSec, w, h);
-  return result.detections.map((d) => d.box);
+  return result.detections.map((d) => ({ ...d.box, ball: modelBalls[d.classId] ?? 'unknown' }));
 }
 
 /**
@@ -355,7 +375,7 @@ async function suggestFromModel(force: boolean): Promise<void> {
   const t = state.shownT;
   if (!modelReady || t === null || state.frameT !== t || !isPaused()) return;
   const seq = ++suggestSeq;
-  let detected: Box[];
+  let detected: ModelBox[];
   try {
     detected = await detectBoxes(t);
   } catch (err) {
@@ -372,7 +392,7 @@ async function suggestFromModel(force: boolean): Promise<void> {
   if (!stillHere || editing) return;
   if (!force && state.status !== 'suggested' && state.status !== 'none') return;
   // Existing boxes keep their indices in the merge, so the selection stays valid.
-  const usable = detected.filter((d) => isUsableBox({ ball: 'unknown', ...d }));
+  const usable = detected.filter(isUsableBox);
   const { w, h } = videoSize();
   // Jump cap for leftover boxes: covers most balls in carry-over's window; a faster one
   // falls back to its stale box plus an 'unknown' model box, both visible to fix.

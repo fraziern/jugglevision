@@ -37,16 +37,19 @@ If you can, record at least one clip with **the webcam you'll practise with** (e
 
 Start every clip with **~3 s standing still, then show each ball to the camera one at a time** (hold it up near chest height for ~1 s), then juggle. This gives clean color samples and an easy start point.
 
-| #     | Lighting                  | What to juggle                                                                                  | Length       | Used for                                 |
-| ----- | ------------------------- | ----------------------------------------------------------------------------------------------- | ------------ | ---------------------------------------- |
-| A1–A3 | Normal room lights **on** | 3-ball cascade, normal height. In A2 deliberately vary height; in A3 vary width (narrow ↔ wide) | 45–60 s each | Main dev + MVP acceptance (SPEC §9)      |
-| B1    | **Dim** room              | 3-ball cascade                                                                                  | 45 s         | Lighting robustness                      |
-| C1    | Lights on                 | Cascade with **stops**: hold all balls ~2 s, restart; include 2–3 **drops** and pick-ups        | 60 s         | Track dormancy/death, re-acquiring balls |
-| D1    | Lights on                 | Mix in **very high throws that leave the top of the frame**                                     | 45 s         | Track loss + recovery                    |
-| E1    | Lights on                 | Cascade with **LEDs switched off**                                                              | 45 s         | Detector training: unlit balls (M4)      |
-| F1    | Lights on                 | Cascade in **different clothing**, or another spot in the room                                  | 45 s         | Detector training variety (M4)           |
+| #     | Lighting                  | What to juggle                                                                                                  | Length       | Used for                                 |
+| ----- | ------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------ | ---------------------------------------- |
+| A1–A3 | Normal room lights **on** | 3-ball cascade, normal height. In A2 deliberately vary height; in A3 vary width (narrow ↔ wide)                 | 45–60 s each | Main dev + MVP acceptance (SPEC §9)      |
+| B1    | **Dim** room              | 3-ball cascade                                                                                                  | 45 s         | Lighting robustness                      |
+| C1    | Lights on                 | Cascade with **stops**: hold all balls ~2 s, restart; include 2–3 **drops** and pick-ups                        | 60 s         | Track dormancy/death, re-acquiring balls |
+| D1    | Lights on                 | Mix in **very high throws that leave the top of the frame**                                                     | 45 s         | Track loss + recovery                    |
+| E1    | Lights on                 | Cascade with **LEDs switched off**                                                                              | 45 s         | Detector training: unlit balls (M4)      |
+| F1    | Lights on                 | Cascade in **different clothing**, or another spot in the room                                                  | 45 s         | Detector training variety (M4)           |
+| G1    | Lights on                 | Cascade with the camera **closer or zoomed in** (throws fill the frame) and, in a second clip, **farther away** | 45 s each    | Detector at other ball sizes (M4)        |
+| G2    | Lights on                 | Cascade with the camera **lower, higher or off to one side** (up to ~30°)                                       | 45 s         | Detector at other viewpoints (M4)        |
+| G3    | Lights on                 | Cascade in **another room** with a different background, ideally on another camera (the webcam)                 | 45 s         | Detector in an unseen setup (M4)         |
 
-**A1–A3, B1, C1 and D1 are all required to finish step 0.5** (they record easily in one session). E1/F1 aren't needed until M4.
+**A1–A3, B1, C1 and D1 are all required to finish step 0.5** (they record easily in one session). E1/F1 aren't needed until M4. G1–G3 relax section 2's framing on purpose: they test whether the detector works beyond the setup it was trained on (SPEC 4.3), so hold at least one of them out of training, as A2 is, and keep the rest of the settings above.
 
 For the peak ground truth (step 3.7), every clip just needs ≥ 50 clean throws. 45–60 s of cascade gives plenty.
 

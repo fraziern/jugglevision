@@ -4,6 +4,7 @@ import {
   emptyLabels,
   findFrame,
   frameKey,
+  modelBallIds,
   parseLabels,
   previousFrames,
   removeFrame,
@@ -77,5 +78,23 @@ describe('frame counts', () => {
   it('totalText sums readable clips and notes unreadable ones', () => {
     expect(totalText(counts, 300)).toBe('All clips: 42 / 300 frames (1 clip unreadable)');
     expect(totalText(new Map(), 300)).toBe('All clips: 0 / 300 frames');
+  });
+});
+
+describe('modelBallIds', () => {
+  it('maps class names to balls; other names are unknown', () => {
+    expect(modelBallIds({ names: ['red', 'green', 'blue', 'unknown'] })).toEqual([
+      'red',
+      'green',
+      'blue',
+      'unknown',
+    ]);
+    expect(modelBallIds({ names: ['ball'] })).toEqual(['unknown']);
+  });
+
+  it('rejects anything else', () => {
+    for (const bad of [null, 'red', {}, { names: [] }, { names: 'red' }, { names: ['red', 3] }]) {
+      expect(modelBallIds(bad)).toBeNull();
+    }
   });
 });

@@ -3,7 +3,10 @@
  * One JSON file per clip, in fixtures-private/labels/ (never committed, SPEC D12).
  */
 
-/** Ball identity. All boxes train one "ball" class; identity is kept for tracker ground truth. */
+/**
+ * Ball identity. build_dataset.py trains these as the model's classes, in this order (SPEC
+ * 4.3); they're also tracker ground truth.
+ */
 export const ballIds = ['red', 'green', 'blue', 'unknown'] as const;
 export type BallId = (typeof ballIds)[number];
 
@@ -132,4 +135,17 @@ export function totalText(counts: FrameCounts, targetFrames: number): string {
       ? ''
       : ` (${String(unreadable)} clip${unreadable === 1 ? '' : 's'} unreadable)`;
   return `All clips: ${String(total)} / ${String(targetFrames)} frames${note}`;
+}
+
+/**
+ * The ball each class id of a trained model stands for, from the class-names file train.py
+ * writes next to the model ({"names": [...]}). A name that isn't a ball color (such as a
+ * single-class model's "ball") is 'unknown'. Null if the file isn't valid.
+ */
+export function modelBallIds(json: unknown): BallId[] | null {
+  if (typeof json !== 'object' || json === null || !('names' in json)) return null;
+  const { names } = json;
+  if (!Array.isArray(names) || names.length === 0) return null;
+  if (!names.every((n): n is string => typeof n === 'string')) return null;
+  return names.map((n) => ballIds.find((id) => id === n) ?? 'unknown');
 }

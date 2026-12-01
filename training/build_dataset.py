@@ -4,14 +4,18 @@ Reads fixtures-private/labels/<clip>.json plus the accepted frame images saved n
 (labels/<clip>/<frameKey>.jpg) and writes, under fixtures-private/datasets/ball/:
 
     images/{train,val}/<clip>_<frameKey>.jpg
-    labels/{train,val}/<clip>_<frameKey>.txt   one "0 cx cy w h" line per ball (normalized)
-    data.yaml                                  single class: ball
+    labels/{train,val}/<clip>_<frameKey>.txt   one "<class> cx cy w h" line per ball (normalized)
+    data.yaml                                  classes: red, green, blue, unknown (or just ball)
     preview/                                   with --preview: images with the boxes drawn
 
 The split is by clip, never by frame (neighboring frames are near-duplicates): clips whose
 name contains a --val substring go to val. Everything stays in fixtures-private/ (SPEC D12).
 
+The classes are the labeler's ball identities (SPEC 4.3: the model names each ball's color,
+so tracking gets identity from the detector); --classes ball writes one class instead.
+
     python training/build_dataset.py --val A2 --preview 12
+    python training/build_dataset.py --val A2 --classes ball
 """
 
 from __future__ import annotations
@@ -27,6 +31,8 @@ import cv2
 
 REPO = Path(__file__).resolve().parent.parent
 FIXTURES = REPO / "fixtures-private"
+# Same order as ballIds in src/labeler/labels.ts; train.py records the names with the model.
+COLOR_CLASSES = ["red", "green", "blue", "unknown"]
 BALL_COLORS_BGR = {
     "red": (77, 77, 255),
     "green": (106, 255, 77),
@@ -40,7 +46,7 @@ def frame_key(t_sec: float) -> str:
     return str(math.floor(t_sec * 1e6 + 0.5)).zfill(10)
 
 
-def yolo_line(box: dict, width: int, height: int) -> str | None:
+def yolo_line(box: dict, class_id: int, width: int, height: int) -> str | None:
     """One YOLO label line, or None for a box with no area inside the frame."""
     x1, y1, x2, y2 = (float(box[k]) for k in ("x1", "y1", "x2", "y2"))
     x1, x2 = max(0.0, min(x1, x2)), min(float(width), max(x1, x2))
@@ -49,7 +55,7 @@ def yolo_line(box: dict, width: int, height: int) -> str | None:
         return None
     cx, cy = (x1 + x2) / 2 / width, (y1 + y2) / 2 / height
     w, h = (x2 - x1) / width, (y2 - y1) / height
-    return f"0 {cx:.6f} {cy:.6f} {w:.6f} {h:.6f}"
+    return f"{class_id} {cx:.6f} {cy:.6f} {w:.6f} {h:.6f}"
 
 
 def main() -> int:
@@ -57,9 +63,14 @@ def main() -> int:
     parser.add_argument("--labels-dir", type=Path, default=FIXTURES / "labels")
     parser.add_argument("--out", type=Path, default=FIXTURES / "datasets" / "ball")
     parser.add_argument("--val", action="append", default=[], help="clip-name substring for the val split (repeatable)")
+    parser.add_argument(
+        "--classes", choices=["color", "ball"], default="color",
+        help="color: one class per ball identity (default); ball: a single class",
+    )
     parser.add_argument("--preview", type=int, default=0, help="draw boxes on this many frames into preview/")
     args = parser.parse_args()
 
+    names = COLOR_CLASSES if args.classes == "color" else ["ball"]
     out: Path = args.out.resolve()
     if FIXTURES.resolve() not in out.parents:
         print(f"--out must be inside {FIXTURES} (private data, SPEC D12)", file=sys.stderr)
@@ -101,9 +112,18 @@ def main() -> int:
                 print(f"  {src} isn't a {width}x{height} image: skipped")
                 problems += 1
                 continue
+            bad = [b["ball"] for b in frame["boxes"] if b["ball"] not in COLOR_CLASSES]
+            if bad:
+                print(f"  {stem} at {frame['tSec']:.6f}s: unknown ball id(s) {bad}: frame skipped")
+                problems += 1
+                continue
             name = f"{stem}_{key}"
             shutil.copyfile(src, out / "images" / split / f"{name}.jpg")
-            lines = [line for b in frame["boxes"] if (line := yolo_line(b, width, height))]
+            lines = [
+                line
+                for b in frame["boxes"]
+                if (line := yolo_line(b, names.index(b["ball"]) if len(names) > 1 else 0, width, height))
+            ]
             if len(lines) != len(frame["boxes"]):
                 print(f"  {name}: dropped {len(frame['boxes']) - len(lines)} box(es) outside the frame")
             (out / "labels" / split / f"{name}.txt").write_text(
@@ -116,7 +136,8 @@ def main() -> int:
             written.append((out / "images" / split / f"{name}.jpg", frame["boxes"]))
 
     (out / "data.yaml").write_text(
-        f"path: {out.as_posix()}\ntrain: images/train\nval: images/val\nnames:\n  0: ball\n",
+        f"path: {out.as_posix()}\ntrain: images/train\nval: images/val\nnames:\n"
+        + "".join(f"  {i}: {n}\n" for i, n in enumerate(names)),
         encoding="utf-8",
     )
 
@@ -140,6 +161,7 @@ def main() -> int:
         hint = "label frames in a held-out clip" if args.val else "pass --val <clip substring> to hold out a clip"
         print(f"warning: the val split is empty; {hint}. Training needs it to measure the model;"
               " building the dataset is fine without.")
+    print(f"classes: {', '.join(names)}")
     print(f"wrote {out / 'data.yaml'}" + (f" ({problems} frames skipped)" if problems else ""))
     return 0
 

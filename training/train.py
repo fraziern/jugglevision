@@ -1,12 +1,13 @@
 """Fine-tunes YOLO26n on the labeled ball dataset and exports it to ONNX (SPEC 4.3).
 
-Trains a single "ball" class from the COCO-pretrained weights on the dataset written by
-build_dataset.py, prints the held-out (val) metrics, and exports the best weights in the
-browser's format. Everything is written inside fixtures-private/ because the weights are
-trained on private footage (SPEC D12):
+Trains the dataset's classes (build_dataset.py: red/green/blue/unknown by default, or a
+single "ball") from the COCO-pretrained weights, prints the held-out (val) metrics, and
+exports the best weights in the browser's format. Everything is written inside
+fixtures-private/ because the weights are trained on private footage (SPEC D12):
 
     fixtures-private/runs/<name>/          Ultralytics run: weights/best.pt, plots, results.csv
     fixtures-private/models/ball-<S>.onnx  latest model, input S x S, output [1, 300, 6]
+    fixtures-private/models/ball-<S>.json  its class names by id, for the labeler
 
 Ultralytics runs offline (YOLO_OFFLINE=1): no usage analytics and no weight downloads, so the
 base weights must already be in training/weights/ (export.py fetches them).
@@ -19,6 +20,7 @@ base weights must already be in training/weights/ (export.py fetches them).
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -53,10 +55,12 @@ def data_yaml_for(dataset: Path, runs: Path) -> Path:
     )
     runs.mkdir(parents=True, exist_ok=True)
     fallback = runs / "data-train-as-val.yaml"
-    fallback.write_text(
-        f"path: {dataset.as_posix()}\ntrain: images/train\nval: images/train\nnames:\n  0: ball\n",
-        encoding="utf-8",
-    )
+    # Same classes as the dataset; only val changes.
+    lines = [
+        "val: images/train" if line.startswith("val:") else line
+        for line in (dataset / "data.yaml").read_text(encoding="utf-8").splitlines()
+    ]
+    fallback.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return fallback
 
 
@@ -108,7 +112,6 @@ def main() -> int:
         device=args.device,
         project=str(runs),
         name=args.name,
-        single_cls=True,
         plots=True,
     )
     best = Path(model.trainer.best)
@@ -127,6 +130,11 @@ def main() -> int:
     target = export_onnx(
         trained, args.imgsz, args.opset, end2end=args.base.startswith("yolo26"), target=FIXTURES / "models" / f"ball-{args.imgsz}.onnx"
     )
+    # The labeler reads the class names from here (ONNX Runtime Web doesn't expose the
+    # model's metadata). Written after the export, so it never describes an older model.
+    names = [trained.names[i] for i in sorted(trained.names)]
+    target.with_suffix(".json").write_text(json.dumps({"names": names}) + "\n", encoding="utf-8")
+    print(f"classes: {', '.join(names)}")
     print(f"wrote {target.relative_to(REPO)} ({target.stat().st_size / 1e6:.1f} MB) from {best.relative_to(REPO)}")
     return 0
 
