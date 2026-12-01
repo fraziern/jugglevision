@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   carryOver,
   dragBox,
+  fillMissingColor,
   hitTest,
   isUsableBox,
   mergeDetections,
@@ -311,5 +312,31 @@ describe('mergeDetections', () => {
         b('green', 1, 2, 11, 12),
       ]);
     });
+  });
+});
+
+describe('fillMissingColor', () => {
+  const balls = (boxes: LabelBox[]): BallId[] => boxes.map((x) => x.ball);
+
+  it('names a lone unknown beside two colors the missing color', () => {
+    const out = fillMissingColor([
+      b('red', 0, 0, 10, 10),
+      b('unknown', 20, 0, 30, 10),
+      b('blue', 40, 0, 50, 10),
+    ]);
+    expect(balls(out)).toEqual(['red', 'green', 'blue']);
+    expect(out[1]).toEqual(b('green', 20, 0, 30, 10));
+  });
+
+  it('leaves ambiguous or complete frames alone', () => {
+    const cases: LabelBox[][] = [
+      [b('red', 0, 0, 10, 10), b('unknown', 20, 0, 30, 10)], // two colors missing
+      [b('red', 0, 0, 10, 10), b('unknown', 20, 0, 30, 10), b('unknown', 40, 0, 50, 10)],
+      [b('red', 0, 0, 10, 10), b('red', 20, 0, 30, 10), b('unknown', 40, 0, 50, 10)],
+      [b('red', 0, 0, 10, 10), b('green', 20, 0, 30, 10), b('blue', 40, 0, 50, 10)],
+      [b('unknown', 0, 0, 10, 10)],
+      [],
+    ];
+    for (const boxes of cases) expect(fillMissingColor(boxes)).toEqual(boxes);
   });
 });

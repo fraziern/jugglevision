@@ -108,6 +108,22 @@ export function dragBox(
   return normalizeBox(box, widthPx, heightPx);
 }
 
+/**
+ * After a box is deleted from an unaccepted frame: if exactly one box is 'unknown' and the
+ * others hold two different colors, it must be the missing color (each color is one ball),
+ * so it gets that color. Any other mix is returned unchanged.
+ */
+export function fillMissingColor(boxes: readonly LabelBox[]): LabelBox[] {
+  const unknown = boxes.filter((b) => b.ball === 'unknown');
+  const colors = new Set(boxes.filter((b) => b.ball !== 'unknown').map((b) => b.ball));
+  const missing = (['red', 'green', 'blue'] as const).filter((id) => !colors.has(id));
+  const only = missing[0];
+  if (unknown.length !== 1 || boxes.length !== 3 || colors.size !== 2 || only === undefined) {
+    return [...boxes];
+  }
+  return boxes.map((b) => (b.ball === 'unknown' ? { ...b, ball: only } : b));
+}
+
 /** The identity for a new box: the first of red/green/blue not yet in the frame. */
 export function nextBallId(boxes: readonly LabelBox[]): BallId {
   for (const id of ['red', 'green', 'blue'] as const) {
