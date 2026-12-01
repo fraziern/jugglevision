@@ -28,10 +28,13 @@ export const detectorModels: readonly DetectorModel[] = [
   { id: 'yolo11n-416', inputSizePx: 416, classes: 'coco' },
 ];
 
-/** Fine-tuned by training/train.py (SPEC 4.3); dev only until published. */
-export const privateModels: readonly DetectorModel[] = [
-  { id: 'ball-416', inputSizePx: 416, classes: 'ballColors', private: true },
-];
+/**
+ * Fine-tuned by training/train.py (SPEC 4.3); dev only until published. Empty in a build, so
+ * Rollup drops even the name and path (import.meta.env.DEV is a build-time constant).
+ */
+export const privateModels: readonly DetectorModel[] = import.meta.env.DEV
+  ? [{ id: 'ball-416', inputSizePx: 416, classes: 'ballColors', private: true }]
+  : [];
 
 /** The models a build can offer: private ones only on the dev server. */
 export function availableModels(dev: boolean): readonly DetectorModel[] {

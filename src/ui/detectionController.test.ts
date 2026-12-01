@@ -88,7 +88,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup(): {
+function setup(models = availableModels(true)): {
   controller: DetectionController;
   detector: FakeDetector;
   video: HTMLVideoElement;
@@ -116,7 +116,7 @@ function setup(): {
     { modelSelect, backendSelect, classSelect },
     detector,
     '/',
-    availableModels(true),
+    models,
   );
   const video = document.createElement('video');
   Object.defineProperty(video, 'videoWidth', { value: 1920 });
@@ -175,6 +175,20 @@ describe('DetectionController', () => {
     await flush();
     expect(controller.currentModel?.id).toBe('ball-416');
     expect(controller.hudLines().find(([label]) => label === 'balls')?.[1]).toBe('4');
+  });
+
+  it('a production build offers only the public models', () => {
+    const { modelSelect } = setup(availableModels(false));
+    const ids = [...modelSelect.options].map((o) => o.value);
+    expect(ids).toEqual(['off', 'yolo26n-320', 'yolo26n-416', 'yolo11n-320', 'yolo11n-416']);
+  });
+
+  it('"All (debug)" keeps every class of the ball model too', async () => {
+    const { detector, modelSelect, classSelect } = await readyController();
+    modelSelect.value = 'ball-416';
+    classSelect.value = 'all';
+    modelSelect.dispatchEvent(new Event('change'));
+    expect(detector.configs.at(-1)?.classIds).toBeNull();
   });
 
   it('a seek or source switch during model loading does not leave it stuck loading', async () => {
