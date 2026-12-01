@@ -28,7 +28,7 @@ centered scores most, since their val split is the centered, label-placed crop.
 Everything stays in fixtures-private/ (SPEC D12): datasets/exp-<variant>/ and
 runs/exp-<variant>/. No ONNX export, so fixtures-private/models/ is never touched.
 
-    python training/experiments/detector_inputs.py --val A2
+    python training/experiments/detector_inputs.py --val A2 --exclude _G
     python training/experiments/detector_inputs.py --val A2 --only crop-416 --epochs 50
     python training/experiments/detector_inputs.py --val A2 --eval-only   # rescore saved runs
 """
@@ -48,6 +48,9 @@ from pathlib import Path
 os.environ["YOLO_OFFLINE"] = "1"  # before ultralytics is imported: no analytics, no downloads
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "training"))
+from build_dataset import check_split, split_of  # noqa: E402  (same split rule as the dataset)
+
 FIXTURES = REPO / "fixtures-private"
 LABELS = FIXTURES / "labels"
 WEIGHTS = REPO / "training" / "weights"
@@ -101,9 +104,9 @@ def build(variant: str, val: list[str], exclude: list[str], seed: int = 0) -> tu
     stats = {"train": 0, "val": 0, "dropped_val_boxes": 0, "val_boxes": 0}
     for label_file in sorted(LABELS.glob("*.json")):
         data = json.loads(label_file.read_text(encoding="utf-8"))
-        if not data["frames"] or any(x in data["clip"] for x in exclude):
+        split = split_of(data["clip"], val, exclude)
+        if not data["frames"] or split is None:
             continue
-        split = "val" if any(v in data["clip"] for v in val) else "train"
         width, height = int(data["videoWidthPx"]), int(data["videoHeightPx"])
         clip_boxes = [norm_box(b) for f in data["frames"] for b in f["boxes"]]
         for frame in data["frames"]:
@@ -259,13 +262,25 @@ def main() -> int:
     parser.add_argument("--val", action="append", required=True, help="clip-name substring for the val split")
     parser.add_argument(
         "--exclude", action="append", default=[],
-        help="clip-name substring left out of training, e.g. test-only clips (as build_dataset.py)",
+        help="clip-name substring left out of both splits, e.g. test-only clips (as build_dataset.py)",
     )
     parser.add_argument("--only", action="append", choices=list(VARIANTS), help="run only these variants")
     parser.add_argument("--epochs", type=int, default=100)
     parser.add_argument("--device", default=None)
     parser.add_argument("--eval-only", action="store_true", help="rescore runs/exp-<variant>/weights/best.pt")
     args = parser.parse_args()
+
+    # Before building: val_samples() scores every --val clip, so none may also be excluded.
+    clips = [json.loads(f.read_text(encoding="utf-8"))["clip"] for f in sorted(LABELS.glob("*.json"))]
+    error, notes = check_split(clips, args.val, args.exclude)
+    if error:
+        print(error, file=sys.stderr)
+        return 2
+    for note in notes:
+        print(note)
+    excluded = [c for c in clips if split_of(c, args.val, args.exclude) is None]
+    if excluded:
+        print(f"excluded (in neither split): {', '.join(excluded)}")
 
     from ultralytics import YOLO
 

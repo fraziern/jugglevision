@@ -7,3 +7,5 @@ onnx>=1.17
 onnxruntime>=1.20
 # Apache-2.0; used by smoke_test.py and build_dataset.py (also pulled in by ultralytics)
 opencv-python>=4.8
+# MIT; runs training/test_*.py (python -m pytest training)
+pytest>=8

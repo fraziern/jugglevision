@@ -48,6 +48,30 @@ def frame_key(t_sec: float) -> str:
     return str(math.floor(t_sec * 1e6 + 0.5)).zfill(10)
 
 
+def split_of(clip: str, val: list[str], exclude: list[str]) -> str | None:
+    """'val', 'train', or None for an excluded (test-only) clip. Substrings, case-sensitive."""
+    if any(x in clip for x in exclude):
+        return None
+    return "val" if any(v in clip for v in val) else "train"
+
+
+def check_split(clips: list[str], val: list[str], exclude: list[str]) -> tuple[str | None, list[str]]:
+    """(error, notes) for the --val/--exclude choice, checked before anything is built.
+
+    A clip matching both is an error; an --exclude matching no clip is a note, since a typo
+    there would quietly train on the clips it was meant to keep out.
+    """
+    for clip in clips:
+        if any(x in clip for x in exclude) and any(v in clip for v in val):
+            return f"{clip} matches both --val and --exclude; pick one", []
+    notes = [
+        f"note: no labeled clip matches --exclude {x}, so it leaves nothing out"
+        for x in exclude
+        if not any(x in clip for clip in clips)
+    ]
+    return None, notes
+
+
 def yolo_line(box: dict, class_id: int, width: int, height: int) -> str | None:
     """One YOLO label line, or None for a box with no area inside the frame."""
     x1, y1, x2, y2 = (float(box[k]) for k in ("x1", "y1", "x2", "y2"))
@@ -86,12 +110,14 @@ def main() -> int:
         print(f"No labels in {args.labels_dir}. Label frames with labeler.html first.", file=sys.stderr)
         return 1
 
-    # Check before deleting the old dataset: a clip in both would silently leave val.
-    for label_file in label_files:
-        clip = json.loads(label_file.read_text(encoding="utf-8"))["clip"]
-        if any(x in clip for x in args.exclude) and any(v in clip for v in args.val):
-            print(f"{clip} matches both --val and --exclude; pick one", file=sys.stderr)
-            return 2
+    # Check before deleting the old dataset.
+    clips = [json.loads(f.read_text(encoding="utf-8"))["clip"] for f in label_files]
+    error, notes = check_split(clips, args.val, args.exclude)
+    if error:
+        print(error, file=sys.stderr)
+        return 2
+    for note in notes:
+        print(note)
 
     # Rebuild from scratch so removed labels don't linger.
     for sub in ("images", "labels", "preview"):
@@ -108,10 +134,10 @@ def main() -> int:
     for label_file in label_files:
         data = json.loads(label_file.read_text(encoding="utf-8"))
         stem = label_file.stem
-        if any(x in data["clip"] for x in args.exclude):
+        split = split_of(data["clip"], args.val, args.exclude)
+        if split is None:
             excluded.append(f"{data['clip']} ({len(data['frames'])} frames)")
             continue
-        split = "val" if any(v in data["clip"] for v in args.val) else "train"
         width, height = int(data["videoWidthPx"]), int(data["videoHeightPx"])
         frames = data["frames"]
         if not frames:
