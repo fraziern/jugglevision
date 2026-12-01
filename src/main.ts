@@ -101,7 +101,9 @@ scheduler.onFrame((frame) => {
   const startMs = performance.now();
   // Boxes from before a seek/loop belong to another moment: drop them.
   if (frame.discontinuity) detection.clearResults();
-  if (activeSource !== null) detection.detectFrame(activeSource.video, frame.mediaTimeSec);
+  if (activeSource !== null) {
+    detection.onFrame(activeSource.video, frame.mediaTimeSec, frame.discontinuity);
+  }
   videoCanvas.draw();
   controls.updateTime(frame.mediaTimeSec);
   frameStats.add(frame);

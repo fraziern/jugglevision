@@ -5,6 +5,7 @@ import type {
   DetectorConfig,
   DetectorReady,
 } from '../detect/detector';
+import { Cadence } from '../detect/cadence';
 import { integratedGpuHint } from '../detect/gpuInfo';
 import { computeLetterbox } from '../detect/letterbox';
 import {
@@ -37,8 +38,9 @@ function message(err: unknown): string {
 }
 
 /**
- * Runs the detector on presented frames: at most one detection in flight (step 1.5 adds
- * adaptive cadence), the latest result kept for drawing. Frames are resized to the letterbox
+ * Runs the detector on presented frames: one detection in flight at most, on every Nth
+ * frame with N adapting to the measured round trip (Cadence, step 1.5), the latest result
+ * kept for drawing and tagged with its frame's mediaTimeSec. Frames are resized to the letterbox
  * size on the main thread by createImageBitmap (cheap, GPU-side) and transferred to the worker.
  *
  * Two counters keep stale work out:
@@ -60,6 +62,7 @@ export class DetectionController {
   private latest: DetectionResult | null = null;
   private readonly inferMs = new Ema(0.1);
   private readonly roundTripMs = new Ema(0.1);
+  private readonly cadence = new Cadence();
 
   /** A new result arrived (e.g. redraw a paused frame). */
   onResult: (() => void) | null = null;
@@ -96,6 +99,16 @@ export class DetectionController {
     return this.model;
   }
 
+  /** The mediaTimeSec of the frame the latest result was computed on (it trails the frame on screen), or null. */
+  get latestMediaTimeSec(): number | null {
+    return this.latest?.mediaTimeSec ?? null;
+  }
+
+  /** Detect the next presented frame whatever the cadence (e.g. M2's tracker lost a ball). */
+  requestDetection(): void {
+    this.cadence.request();
+  }
+
   get isReady(): boolean {
     return this.ready !== null;
   }
@@ -108,6 +121,7 @@ export class DetectionController {
     this.inFlight = false; // the old worker is disposed below, rejecting its request
     this.waitingVideo = null;
     this.model = null;
+    this.cadence.reset();
     const selected = findModel(this.el.modelSelect.value, this.models) ?? null;
     const backend = this.el.backendSelect.value;
     if (selected === null || !isBackend(backend)) {
@@ -199,6 +213,15 @@ export class DetectionController {
     this.roundTripMs.reset();
   }
 
+  /**
+   * A frame was presented. While playing, detects on every Nth frame (see Cadence; a due frame
+   * that finds a detection running stays due). A paused frame (a seek) is always detected.
+   */
+  onFrame(video: HTMLVideoElement, mediaTimeSec: number, discontinuity: boolean): void {
+    const due = this.cadence.onFrame(mediaTimeSec, discontinuity);
+    if (due || video.paused) this.detectFrame(video, mediaTimeSec);
+  }
+
   /** Starts a detection on the frame now shown in `video`, unless one is already running. */
   detectFrame(video: HTMLVideoElement, mediaTimeSec: number): void {
     const model = this.model;
@@ -213,6 +236,7 @@ export class DetectionController {
     const heightPx = video.videoHeight;
     if (widthPx === 0 || heightPx === 0) return;
     this.inFlight = true;
+    this.cadence.started();
     const gen = this.configGen;
     const epoch = this.resultsEpoch;
     const startMs = performance.now();
@@ -233,7 +257,9 @@ export class DetectionController {
         if (result === null || gen !== this.configGen || epoch !== this.resultsEpoch) return;
         this.latest = result;
         this.inferMs.add(result.inferMs);
-        this.roundTripMs.add(performance.now() - startMs);
+        const tripMs = performance.now() - startMs;
+        this.roundTripMs.add(tripMs);
+        this.cadence.recordRoundTrip(tripMs);
         this.onResult?.();
       })
       .catch((err: unknown) => {
@@ -261,8 +287,17 @@ export class DetectionController {
     return [
       ['detector', this.status],
       ['detect ms', ready ? `${ms(this.inferMs)} model / ${ms(this.roundTripMs)} total` : '–'],
+      ['cadence', ready ? this.cadenceText() : '–'],
       ['balls', ready && this.latest !== null ? String(this.countBalls(this.latest)) : '–'],
     ];
+  }
+
+  /** "every 2 frames (30/s)": the detector's current spacing and rate. */
+  private cadenceText(): string {
+    const n = this.cadence.everyFrames;
+    const rate = this.cadence.perSecond;
+    const perSecond = Number.isNaN(rate) ? '' : ` (${rate.toFixed(0)}/s)`;
+    return `every ${n === 1 ? 'frame' : `${String(n)} frames`}${perSecond}`;
   }
 
   private countBalls(result: DetectionResult): number {
