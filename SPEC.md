@@ -148,6 +148,8 @@ Each step is small, self-contained, and ends with a **Done when** check that can
 
 - **2.1 Synthetic trajectories (pure).** A test utility generating N-ball cascade trajectories (configurable g, fps, noise, dropped detections, ball colors) with exact ground-truth peaks. Lets public tests run without private footage (D12).
   *Done when:* unit tests confirm generated peaks match the analytic apex.
+
+  *Done (2026-12-01):* `test/synth/cascade.ts`. `generateCascade({ balls, gPxPerS2, fps, durationSec, beatSec, dwellBeats, handSeparationPx, colors, … })` returns the sampled frames (each ball's position and whether it is in flight), the exact peaks (apex time, x, y = hand height − g·flight²/8) and `stateAt(id, t)`; `observe(frames, { noiseSigmaPx, dropProb, everyFrames, detectHeld, seed })` turns them into per-frame detector output (`Detection[]`, color = class id) with seeded noise, drops and cadence. Odd ball counts only (a cascade). Tests check the sampled apex of every throw against the analytic one at 1000 fps, landing and continuity, hand alternation and the observer's noise, drop rate and determinism.
 - **2.2 Gravity Kalman filter (pure).** State `[x, y, vx, vy]` with constant-gravity control input; predict/update with variable `dtSec`.
   *Done when:* on noisy synthetic data, position RMSE is below the measurement noise, and the predicted position 3 frames ahead is within 1 ball radius.
 - **2.3 Track manager, detector-only.** Birth from detections, Hungarian association on predicted position, dormant state for held balls, death after M missed frames. Overlay shows track IDs + trails.
