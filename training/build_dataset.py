@@ -86,6 +86,13 @@ def main() -> int:
         print(f"No labels in {args.labels_dir}. Label frames with labeler.html first.", file=sys.stderr)
         return 1
 
+    # Check before deleting the old dataset: a clip in both would silently leave val.
+    for label_file in label_files:
+        clip = json.loads(label_file.read_text(encoding="utf-8"))["clip"]
+        if any(x in clip for x in args.exclude) and any(v in clip for v in args.val):
+            print(f"{clip} matches both --val and --exclude; pick one", file=sys.stderr)
+            return 2
+
     # Rebuild from scratch so removed labels don't linger.
     for sub in ("images", "labels", "preview"):
         shutil.rmtree(out / sub, ignore_errors=True)

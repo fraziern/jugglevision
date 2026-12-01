@@ -88,7 +88,7 @@ def crop_window(clip_boxes: list[dict], width: int, height: int, dx: int = 0, dy
     return x0, y0, side
 
 
-def build(variant: str, val: list[str], seed: int = 0) -> tuple[Path, dict]:
+def build(variant: str, val: list[str], exclude: list[str], seed: int = 0) -> tuple[Path, dict]:
     import cv2
 
     cfg = VARIANTS[variant]
@@ -101,7 +101,7 @@ def build(variant: str, val: list[str], seed: int = 0) -> tuple[Path, dict]:
     stats = {"train": 0, "val": 0, "dropped_val_boxes": 0, "val_boxes": 0}
     for label_file in sorted(LABELS.glob("*.json")):
         data = json.loads(label_file.read_text(encoding="utf-8"))
-        if not data["frames"]:
+        if not data["frames"] or any(x in data["clip"] for x in exclude):
             continue
         split = "val" if any(v in data["clip"] for v in val) else "train"
         width, height = int(data["videoWidthPx"]), int(data["videoHeightPx"])
@@ -257,6 +257,10 @@ def evaluate(model, samples: list[dict], imgsz: int, device) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--val", action="append", required=True, help="clip-name substring for the val split")
+    parser.add_argument(
+        "--exclude", action="append", default=[],
+        help="clip-name substring left out of training, e.g. test-only clips (as build_dataset.py)",
+    )
     parser.add_argument("--only", action="append", choices=list(VARIANTS), help="run only these variants")
     parser.add_argument("--epochs", type=int, default=100)
     parser.add_argument("--device", default=None)
@@ -274,7 +278,7 @@ def main() -> int:
                 print(f"== {variant}: no {best}, skipped")
                 continue
         else:
-            dataset, built = build(variant, args.val)
+            dataset, built = build(variant, args.val, args.exclude)
             s = built["stats"]
             print(f"== {variant}: {s['train']} train / {s['val']} val frames", flush=True)
             model = YOLO(str(WEIGHTS / "yolo26n.pt"))

@@ -63,7 +63,7 @@ Ball labels come from the dev-only labeler: run `npm run dev` and open `/labeler
 <python> training/build_dataset.py --val A2 --exclude _G --preview 12
 ```
 
-This writes `fixtures-private/datasets/ball/` (`images/`, `labels/`, `data.yaml`; classes below). Clips whose name contains a `--val` substring form the validation split, so neighboring frames never land on both sides. Clips matching an `--exclude` substring go in neither split: the test-only clips (G1–G3 for now) must not train the model, and putting them in `--val` would still let them pick its checkpoint. `--preview N` saves N images with the boxes drawn, to check they sit on the balls. All of it stays in `fixtures-private/` (gitignored, SPEC D12).
+This writes `fixtures-private/datasets/ball/` (`images/`, `labels/`, `data.yaml`; classes below). Clips whose name contains a `--val` substring form the validation split, so neighboring frames never land on both sides. Clips matching an `--exclude` substring go in neither split: the test-only clips (G1–G3 for now) must not train the model, and putting them in `--val` would still let them pick its checkpoint. Substrings match anywhere in the clip file name, case-sensitive: `_G` catches every G shot, including any later G4; a clip matching both `--val` and `--exclude` is an error. `experiments/detector_inputs.py` takes the same `--exclude`. `--preview N` saves N images with the boxes drawn, to check they sit on the balls. All of it stays in `fixtures-private/` (gitignored, SPEC D12).
 
 ## Fine-tune (SPEC step 4.3)
 
