@@ -161,11 +161,12 @@ function conflicting(a: BallId, b: BallId): boolean {
  * A matched box moves to its detection's position. Matching is greedy, nearest first (between
  * centers), in three passes, each over the boxes and detections still unmatched:
  * 1. A box and a detection of the same known color, within maxJumpPx. The model's color
- *    outranks distance, so a box can move onto a neighbor's spot if that ball is its color.
+ *    outranks distance, so a box can move onto a neighbor's spot if that ball is its color,
+ *    or onto a same-colored false positive within the cap (every suggestion is checked).
  * 2. Within the box's reach (twice its larger side, at least minReachPx).
  * 3. Within maxJumpPx: a fast ball can outrun a carried-over guess, and a stale box plus a
- *    duplicate model box is worse. The cap keeps a false positive elsewhere in the frame
- *    from taking a missed ball's identity.
+ *    duplicate model box is worse. In passes 1 and 3, the cap keeps a false positive
+ *    farther away from taking a missed ball's identity.
  * A box and a detection with different known colors never match. Boxes left unmatched stay
  * as they are (the model may have missed a ball); detections left over are appended as new
  * boxes. Colors: a known box keeps its own. A matched 'unknown' box (in box order), then each
@@ -205,13 +206,13 @@ export function mergeDetections(
       claimed.add(j);
     }
   };
-  const any = (): boolean => true;
+  const anyPair = (): boolean => true;
   pass(
     () => maxJumpPx,
     (box, det) => box.ball !== 'unknown' && box.ball === det.ball,
   );
-  pass((box) => Math.max(minReachPx, 2 * Math.max(box.x2 - box.x1, box.y2 - box.y1)), any);
-  pass(() => maxJumpPx, any);
+  pass((box) => Math.max(minReachPx, 2 * Math.max(box.x2 - box.x1, box.y2 - box.y1)), anyPair);
+  pass(() => maxJumpPx, anyPair);
   const used = new Set<BallId>(current.map((box) => box.ball));
   const colorFor = (ball: BallId): BallId => {
     if (ball === 'unknown' || used.has(ball)) return 'unknown';

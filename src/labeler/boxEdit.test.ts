@@ -240,6 +240,20 @@ describe('mergeDetections', () => {
       expect(merged).toEqual([b('red', 300, 100, 320, 120), b('unknown', 105, 100, 125, 120)]);
     });
 
+    it('the same-color pass stops at the jump cap; the nearest same color wins', () => {
+      const red = b('red', 100, 100, 120, 120); // center 110,110
+      expect(
+        mergeDetections(
+          [red],
+          [det(105, 100, 125, 120, 'unknown'), det(431, 100, 451, 120, 'red')], // 331 px away
+          J,
+        ),
+      ).toEqual([b('red', 105, 100, 125, 120), b('unknown', 431, 100, 451, 120)]);
+      expect(
+        mergeDetections([red], [det(300, 100, 320, 120, 'red'), det(200, 100, 220, 120, 'red')], J),
+      ).toEqual([b('red', 200, 100, 220, 120), b('unknown', 300, 100, 320, 120)]);
+    });
+
     it("trusts the model's color over position: a box can move onto a neighbor's ball", () => {
       const red = b('red', 100, 100, 120, 120);
       const unknown = b('unknown', 150, 100, 170, 120);
