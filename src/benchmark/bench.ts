@@ -37,7 +37,9 @@ export interface BenchRow {
   boxesPerFrame: number;
 }
 
-const fmt = (v: number, digits = 1): string => (Number.isFinite(v) ? v.toFixed(digits) : '–');
+/** A number for the results table, or '–' when there is none (NaN: no frames). */
+export const fmt = (v: number, digits = 1): string =>
+  Number.isFinite(v) ? v.toFixed(digits) : '–';
 
 /** Detections per second at this round trip (one in flight at a time), rounded down. */
 export function detectionsPerSec(roundTripMs: number): number {

@@ -236,12 +236,15 @@ describe('DetectionController', () => {
       .mockReturnValue('Mozilla/5.0 (Windows NT 10.0)');
     const { controller, detector } = setup();
     const configuring = controller.configure();
-    detector.inits[0]?.resolve({ ...readyInfo, gpu: 'amd gcn-5' });
-    await configuring;
-    expect(controller.hudLines()[0]?.[1]).toMatch(
-      /^webgpu \(amd gcn-5\) · yolo26n-320 · likely integrated GPU/,
-    );
-    ua.mockRestore();
+    try {
+      detector.inits[0]?.resolve({ ...readyInfo, gpu: 'amd gcn-5' });
+      await configuring;
+      expect(controller.hudLines()[0]?.[1]).toMatch(
+        /^webgpu \(amd gcn-5\) · yolo26n-320 · likely integrated GPU/,
+      );
+    } finally {
+      ua.mockRestore();
+    }
   });
 
   it('keeps one detection in flight even across seeks, and drops pre-seek results', async () => {
@@ -418,5 +421,51 @@ describe('DetectionController', () => {
     await configuring;
     expect(detector.configs).toHaveLength(1);
     expect(controller.hudLines()[0]?.[1]).toBe('wasm · ball-320 (for ball-416)');
+  });
+
+  it('keeps ball-416 when its WASM variant fails to load', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const { controller, detector, modelSelect } = setup(availableModels(true), 'ball-416');
+      const configuring = controller.configure();
+      detector.inits[0]?.resolve({ ...readyInfo, backend: 'wasm', fallbackReason: 'no adapter' });
+      await flush();
+      expect(controller.currentModel).toBeNull(); // still loading
+      detector.inits[1]?.reject(new Error('404 ball-320.onnx'));
+      await flush();
+      expect(detector.configs[2]?.modelUrl).toMatch(/ball-416\.onnx$/);
+      detector.inits[2]?.resolve({ ...readyInfo, backend: 'wasm' });
+      await configuring;
+      expect(controller.currentModel?.id).toBe('ball-416');
+      expect(controller.isReady).toBe(true);
+      expect(modelSelect.value).toBe('ball-416');
+      expect(controller.hudLines()[0]?.[1]).toBe('wasm · ball-416 (fallback)');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('a new configuration during the WASM variant load wins', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const { controller, detector, modelSelect } = setup(availableModels(true), 'ball-416');
+      const first = controller.configure();
+      detector.inits[0]?.resolve({ ...readyInfo, backend: 'wasm', fallbackReason: 'no adapter' });
+      await flush();
+      expect(detector.configs[1]?.modelUrl).toMatch(/ball-320\.onnx$/);
+      modelSelect.value = 'yolo26n-320';
+      const second = controller.configure();
+      // The old ball-320 load fails after the new configuration started (a plain error, not
+      // a reset): the stale configuration must not retry ball-416 over the new one.
+      detector.inits[1]?.reject(new Error('404 ball-320.onnx'));
+      await first;
+      expect(detector.configs).toHaveLength(3); // no retry of ball-416 for the old config
+      detector.inits[2]?.resolve(readyInfo);
+      await second;
+      expect(controller.currentModel?.id).toBe('yolo26n-320');
+      expect(controller.hudLines()[0]?.[1]).toBe('webgpu · yolo26n-320');
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

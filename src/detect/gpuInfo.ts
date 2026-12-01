@@ -33,5 +33,5 @@ export function integratedGpuHint(gpu: string | null, userAgent: string): string
   const intelIntegrated = label.startsWith('intel') && !/\bxe2?-hpg\b/.test(label);
   const amdIntegrated = label.startsWith('amd') && label.includes('gcn-5');
   if (!intelIntegrated && !amdIntegrated) return null;
-  return 'likely integrated GPU: set the browser to High performance in Windows Settings > Display > Graphics';
+  return 'likely integrated GPU: set the browser to High performance in Windows Settings > System > Display > Graphics';
 }

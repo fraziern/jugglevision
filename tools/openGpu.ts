@@ -39,8 +39,9 @@ export function chromeCandidates(env: NodeJS.ProcessEnv, platform: NodeJS.Platfo
 
 /** The page to open: `page` (a path or ?query) on the dev server, or the server's root. */
 export function pageUrl(serverUrl: string, page: string | undefined): string {
-  if (page === undefined || page === '') return serverUrl;
-  return new URL(page.replace(/^\/+/, ''), serverUrl).href;
+  const base = serverUrl.endsWith('/') ? serverUrl : `${serverUrl}/`; // keep a JUGGLE_URL path
+  if (page === undefined || page === '') return base;
+  return new URL(page.replace(/^\/+/, ''), base).href;
 }
 
 /** Chrome arguments: high-performance GPU, a separate profile, the app in its own window. */

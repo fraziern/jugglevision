@@ -23,6 +23,7 @@ describe('openGpu', () => {
   it('opens the given page on the dev server', () => {
     const server = 'http://localhost:5173/';
     expect(pageUrl(server, undefined)).toBe(server);
+    expect(pageUrl('http://h/app', 'benchmark.html')).toBe('http://h/app/benchmark.html');
     expect(pageUrl(server, 'benchmark.html')).toBe('http://localhost:5173/benchmark.html');
     expect(pageUrl(server, '/labeler.html')).toBe('http://localhost:5173/labeler.html');
     expect(pageUrl(server, '?clip=/fixtures-private/a.mp4')).toBe(

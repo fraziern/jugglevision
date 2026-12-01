@@ -15,7 +15,14 @@ import {
 } from '../detect/models';
 import { WorkerDetector } from '../detect/workerDetector';
 import { clipUrl, listClips } from '../labeler/api';
-import { detectionsPerSec, markdownTable, sampleTimes, summarize, type BenchRow } from './bench';
+import {
+  detectionsPerSec,
+  fmt,
+  markdownTable,
+  sampleTimes,
+  summarize,
+  type BenchRow,
+} from './bench';
 
 const warmupFrames = 5;
 /** The clip's still start (shot list: stand still, then show each ball). */
@@ -115,12 +122,12 @@ function renderRows(): void {
         r.model,
         r.backend,
         r.gpu ?? '–',
-        r.initMs.toFixed(0),
-        `${r.modelMs.mean.toFixed(1)} / ${r.modelMs.p95.toFixed(1)}`,
-        `${r.roundTripMs.mean.toFixed(1)} / ${r.roundTripMs.p95.toFixed(1)}`,
+        fmt(r.initMs, 0),
+        `${fmt(r.modelMs.mean)} / ${fmt(r.modelMs.p95)}`,
+        `${fmt(r.roundTripMs.mean)} / ${fmt(r.roundTripMs.p95)}`,
         String(detectionsPerSec(r.roundTripMs.mean)),
-        r.ballsPerFrame.toFixed(2),
-        r.boxesPerFrame.toFixed(2),
+        fmt(r.ballsPerFrame, 2),
+        fmt(r.boxesPerFrame, 2),
       ];
       for (const text of cells) {
         const td = document.createElement('td');

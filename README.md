@@ -26,7 +26,7 @@ Use **desktop Chrome or Edge**. Firefox runs, but at about half the frame rate o
 
 ## Setup
 
-Requirements: Node.js 22.12+ and npm. For the model tools: Python 3.10+ (developed and tested on 3.12).
+Requirements: Node.js 22.18+ (it runs `tools/*.ts` directly) and npm. For the model tools: Python 3.10+ (developed and tested on 3.12).
 
 ```bash
 npm install

@@ -115,18 +115,21 @@ export class DetectionController {
       this.setStatus('off');
       return;
     }
-    let model = modelForBackend(selected, backend, this.models);
-    this.setStatus(`loading ${model.id}…`);
     try {
-      let ready = await this.detector.init(this.configFor(model, backend));
+      let { model, ready } = await this.initPreferring(
+        modelForBackend(selected, backend, this.models),
+        selected,
+        backend,
+        gen,
+      );
       if (gen !== this.configGen) return;
       const wasmModel = modelForBackend(model, ready.backend, this.models);
       if (wasmModel !== model) {
-        // WebGPU fell back to WASM: run the model meant for WASM instead (SPEC 1.4).
+        // WebGPU fell back to WASM: run the model meant for WASM instead (SPEC 1.4). This
+        // loads twice (the model, then its variant), only on fallback.
         const { fallbackReason } = ready;
-        model = wasmModel;
-        this.setStatus(`loading ${model.id}…`);
-        ready = { ...(await this.detector.init(this.configFor(model, 'wasm'))), fallbackReason };
+        ({ model, ready } = await this.initPreferring(wasmModel, model, 'wasm', gen));
+        ready = { ...ready, fallbackReason };
         if (gen !== this.configGen) return;
       }
       this.model = model;
@@ -143,6 +146,35 @@ export class DetectionController {
     } catch (err) {
       if (gen !== this.configGen || err instanceof DetectorResetError) return;
       this.failed(err);
+    }
+  }
+
+  /**
+   * Inits `preferred`; if it fails to load (e.g. ball-320.onnx was never trained), inits
+   * `original` instead, so a missing WASM variant never costs a model that works.
+   */
+  private async initPreferring(
+    preferred: DetectorModel,
+    original: DetectorModel,
+    backend: Backend,
+    gen: number,
+  ): Promise<{ model: DetectorModel; ready: DetectorReady }> {
+    this.setStatus(`loading ${preferred.id}…`);
+    try {
+      return {
+        model: preferred,
+        ready: await this.detector.init(this.configFor(preferred, backend)),
+      };
+    } catch (err) {
+      if (preferred === original || gen !== this.configGen || err instanceof DetectorResetError) {
+        throw err;
+      }
+      console.warn(`${preferred.id} failed to load; running ${original.id} instead`, err);
+      this.setStatus(`loading ${original.id}…`);
+      return {
+        model: original,
+        ready: await this.detector.init(this.configFor(original, backend)),
+      };
     }
   }
 
