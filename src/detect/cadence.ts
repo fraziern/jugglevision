@@ -4,7 +4,7 @@ import { Ema } from '../util/ema';
 export const maxEveryFrames = 8;
 
 /** Frame gaps longer than this are pauses or seeks, not the frame rate. */
-const maxFrameGapSec = 0.5;
+const maxFrameGapMs = 500;
 
 /**
  * Detector cadence (SPEC 1.5): detect on every Nth presented frame, with N the number of
@@ -13,22 +13,29 @@ const maxFrameGapSec = 0.5;
  * adapts as the model, backend or camera frame rate changes. The caller still allows only one
  * detection in flight; a due frame that finds one running stays due for the next frame.
  *
- * Pure: times come from the caller (frame presentation times and measured round trips).
+ * Pure: times come from the caller, all wall-clock ms (when each frame was presented and how
+ * long each detection took). Wall clock on purpose: it is what a detection costs against the
+ * frames arriving, whatever the clip's playback speed or the camera's media times. It only
+ * schedules work; nothing physical uses it.
  */
 export class Cadence {
   private readonly frameMs = new Ema(0.1);
   private readonly roundTripMs = new Ema(0.1);
-  private lastFrameSec = Number.NaN;
+  private lastFrameMs = Number.NaN;
   /** Frames presented since the last detection started; Infinity before the first. */
   private framesSince = Number.POSITIVE_INFINITY;
   private requested = false;
 
-  /** A frame was presented; true when a detection is due on it. */
-  onFrame(mediaTimeSec: number, discontinuity: boolean): boolean {
-    const gapSec = mediaTimeSec - this.lastFrameSec;
-    if (!discontinuity && gapSec > 0 && gapSec < maxFrameGapSec) this.frameMs.add(gapSec * 1000);
-    this.lastFrameSec = mediaTimeSec;
+  /**
+   * A frame was presented at wall-clock `nowMs`; true when a detection is due on it. A
+   * discontinuity (seek, loop) drops the boxes, so the frame after it is always detected.
+   */
+  onFrame(nowMs: number, discontinuity: boolean): boolean {
+    const gapMs = nowMs - this.lastFrameMs;
+    if (!discontinuity && gapMs > 0 && gapMs < maxFrameGapMs) this.frameMs.add(gapMs);
+    this.lastFrameMs = nowMs;
     this.framesSince++;
+    if (discontinuity) this.requested = true;
     return this.isDue;
   }
 
@@ -69,7 +76,7 @@ export class Cadence {
   reset(): void {
     this.frameMs.reset();
     this.roundTripMs.reset();
-    this.lastFrameSec = Number.NaN;
+    this.lastFrameMs = Number.NaN;
     this.framesSince = Number.POSITIVE_INFINITY;
     this.requested = false;
   }

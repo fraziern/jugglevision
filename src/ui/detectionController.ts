@@ -218,7 +218,7 @@ export class DetectionController {
    * that finds a detection running stays due). A paused frame (a seek) is always detected.
    */
   onFrame(video: HTMLVideoElement, mediaTimeSec: number, discontinuity: boolean): void {
-    const due = this.cadence.onFrame(mediaTimeSec, discontinuity);
+    const due = this.cadence.onFrame(performance.now(), discontinuity);
     if (due || video.paused) this.detectFrame(video, mediaTimeSec);
   }
 
@@ -254,12 +254,13 @@ export class DetectionController {
         return this.detector.detect(bitmap, mediaTimeSec, widthPx, heightPx);
       })
       .then((result) => {
-        if (result === null || gen !== this.configGen || epoch !== this.resultsEpoch) return;
+        if (result === null || gen !== this.configGen) return;
+        const tripMs = performance.now() - startMs;
+        this.cadence.recordRoundTrip(tripMs); // a seek's stale result still timed the detector
+        if (epoch !== this.resultsEpoch) return;
         this.latest = result;
         this.inferMs.add(result.inferMs);
-        const tripMs = performance.now() - startMs;
         this.roundTripMs.add(tripMs);
-        this.cadence.recordRoundTrip(tripMs);
         this.onResult?.();
       })
       .catch((err: unknown) => {

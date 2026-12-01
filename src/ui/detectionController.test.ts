@@ -474,34 +474,38 @@ describe('DetectionController', () => {
   describe('cadence while playing', () => {
     const frameSec = 1 / 60;
 
-    /** A ready controller on a playing video whose clock the test sets. */
+    /** A ready controller on a playing video; `present` shows frame n at wall-clock `nowMs`. */
     async function playing(): Promise<{
       controller: DetectionController;
       detector: FakeDetector;
       video: HTMLVideoElement;
       setNow: (ms: number) => void;
+      present: (frame: number, nowMs: number, discontinuity?: boolean) => Promise<void>;
+      cadenceLine: () => string | undefined;
     }> {
       let nowMs = 0;
       vi.spyOn(performance, 'now').mockImplementation(() => nowMs);
       const { controller, detector, video } = await readyController();
       Object.defineProperty(video, 'paused', { value: false });
+      const setNow = (ms: number): void => {
+        nowMs = ms;
+      };
       return {
         controller,
         detector,
         video,
-        setNow: (ms) => {
-          nowMs = ms;
+        setNow,
+        present: async (frame, ms, discontinuity = false) => {
+          setNow(ms);
+          controller.onFrame(video, frame * frameSec, discontinuity);
+          await flush();
         },
+        cadenceLine: () => controller.hudLines().find(([label]) => label === 'cadence')?.[1],
       };
     }
 
     it('detects every Nth frame once a round trip is measured, and shows it in the HUD', async () => {
-      const { controller, detector, video, setNow } = await playing();
-      const present = async (frame: number, nowMs: number): Promise<void> => {
-        setNow(nowMs);
-        controller.onFrame(video, frame * frameSec, false);
-        await flush();
-      };
+      const { controller, detector, setNow, present, cadenceLine } = await playing();
       await present(0, 0);
       expect(detector.detects).toHaveLength(1); // nothing measured yet: detect now
       await present(1, 16.7); // in flight: ignored, but its time teaches the frame interval
@@ -510,9 +514,7 @@ describe('DetectionController', () => {
       setNow(27); // the first detection took 27 ms: 2 frame intervals
       detector.detects[0]?.done.resolve(result(0));
       await flush();
-      expect(controller.hudLines().find(([label]) => label === 'cadence')?.[1]).toBe(
-        'every 2 frames (30/s)',
-      );
+      expect(cadenceLine()).toBe('every 2 frames (30/s)');
       await present(3, 50); // due (3 frames since the start) and free
       expect(detector.detects).toHaveLength(2);
       setNow(77);
@@ -526,25 +528,55 @@ describe('DetectionController', () => {
     });
 
     it('requestDetection() detects the next frame whatever the cadence', async () => {
-      const { controller, detector, video, setNow } = await playing();
-      controller.onFrame(video, 0, false);
-      await flush();
-      controller.onFrame(video, frameSec, false);
-      controller.onFrame(video, 2 * frameSec, false);
+      const { controller, detector, setNow, present } = await playing();
+      await present(0, 0);
+      await present(1, 16.7);
+      await present(2, 33.3);
       setNow(40); // 3 frame intervals
       detector.detects[0]?.done.resolve(result(0));
       await flush();
-      controller.onFrame(video, 3 * frameSec, false); // starts: the second detection
-      await flush();
-      setNow(80);
+      await present(3, 50); // starts the second detection
+      setNow(90);
       detector.detects[1]?.done.resolve(result(3 * frameSec));
       await flush();
-      controller.onFrame(video, 4 * frameSec, false);
+      await present(4, 66.7);
       expect(detector.detects).toHaveLength(2); // not due
       controller.requestDetection();
-      controller.onFrame(video, 5 * frameSec, false);
-      await flush();
+      await present(5, 83.3);
       expect(detector.detects).toHaveLength(3);
+    });
+
+    it('a seek or loop while playing detects its frame at once', async () => {
+      const { detector, setNow, present } = await playing();
+      await present(0, 0);
+      await present(1, 16.7);
+      await present(2, 33.3);
+      setNow(40);
+      detector.detects[0]?.done.resolve(result(0));
+      await flush();
+      await present(3, 50);
+      setNow(90);
+      detector.detects[1]?.done.resolve(result(3 * frameSec));
+      await flush();
+      await present(0, 66.7, true); // looped back: the old boxes are stale, N is 3
+      expect(detector.detects).toHaveLength(3);
+    });
+
+    it('a stale result after reconfiguring does not feed the new cadence', async () => {
+      const { controller, detector, setNow, present, cadenceLine } = await playing();
+      await present(0, 0);
+      await present(1, 16.7);
+      await present(2, 33.3);
+      const configuring = controller.configure(); // the new model starts from a clean cadence
+      detector.inits[1]?.resolve(readyInfo);
+      await configuring;
+      await present(3, 100); // the new model learns the 60 fps interval
+      await present(4, 116.7);
+      await present(5, 133.3);
+      setNow(200); // the old model's result, 200 ms after it started, arrives late
+      detector.detects[0]?.done.resolve(result(0));
+      await flush();
+      expect(cadenceLine()).toBe('every frame (60/s)'); // not 'every 8 frames'
     });
 
     it('a paused frame is detected whatever the cadence', async () => {
