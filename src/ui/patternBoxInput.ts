@@ -16,7 +16,8 @@ export function clientToVideo(
   videoWidthPx: number,
   videoHeightPx: number,
   mirrored: boolean,
-): { xPx: number; yPx: number } {
+): { xPx: number; yPx: number } | null {
+  if (!(rect.width > 0) || !(rect.height > 0)) return null; // hidden canvas
   const displayX = ((clientX - rect.left) * videoWidthPx) / rect.width;
   return {
     xPx: mirrorX(displayX, videoWidthPx, mirrored),
@@ -63,6 +64,8 @@ export function cursorFor(handle: Handle | null, mirrored: boolean): string {
  */
 export class PatternBoxInput {
   enabled = false;
+  /** The pointer whose drag is in progress; other pointers (a second finger) are ignored. */
+  private activePointerId: number | null = null;
   /** Called after the box or a draft changed, so a paused frame can be redrawn. */
   onChange: () => void = () => undefined;
 
@@ -75,7 +78,19 @@ export class PatternBoxInput {
     canvas.addEventListener('pointermove', this.move);
     canvas.addEventListener('pointerup', this.up);
     canvas.addEventListener('pointercancel', this.cancel);
+    canvas.addEventListener('lostpointercapture', this.cancel);
     window.addEventListener('keydown', this.key);
+  }
+
+  /** Removes every listener it added. */
+  dispose(): void {
+    this.setEnabled(false);
+    this.canvas.removeEventListener('pointerdown', this.down);
+    this.canvas.removeEventListener('pointermove', this.move);
+    this.canvas.removeEventListener('pointerup', this.up);
+    this.canvas.removeEventListener('pointercancel', this.cancel);
+    this.canvas.removeEventListener('lostpointercapture', this.cancel);
+    window.removeEventListener('keydown', this.key);
   }
 
   /** Turns editing on or off; off also gives the cursor back. */
@@ -92,7 +107,7 @@ export class PatternBoxInput {
     this.onChange();
   }
 
-  private point(e: PointerEvent): { xPx: number; yPx: number; tolPx: number } {
+  private point(e: PointerEvent): { xPx: number; yPx: number; tolPx: number } | null {
     const rect = this.canvas.getBoundingClientRect();
     const p = clientToVideo(
       e.clientX,
@@ -102,12 +117,17 @@ export class PatternBoxInput {
       this.canvas.height,
       this.isMirrored(),
     );
+    if (p === null) return null;
+    // The editor's frame is whatever the canvas is now, not what the last draw saw.
+    this.editor.setFrame(this.canvas.width, this.canvas.height);
     return { ...p, tolPx: (grabPx * this.canvas.width) / rect.width };
   }
 
   private readonly down = (e: PointerEvent): void => {
-    if (!this.enabled || e.button !== 0) return;
+    if (!this.enabled || e.button !== 0 || this.activePointerId !== null) return;
     const p = this.point(e);
+    if (p === null) return;
+    this.activePointerId = e.pointerId;
     this.canvas.setPointerCapture(e.pointerId);
     this.editor.pointerDown(p.xPx, p.yPx, p.tolPx);
     this.onChange();
@@ -115,7 +135,9 @@ export class PatternBoxInput {
 
   private readonly move = (e: PointerEvent): void => {
     if (!this.enabled) return;
+    if (this.activePointerId !== null && e.pointerId !== this.activePointerId) return;
     const p = this.point(e);
+    if (p === null) return;
     if (this.editor.dragging) {
       this.editor.pointerMove(p.xPx, p.yPx);
       this.onChange();
@@ -128,19 +150,23 @@ export class PatternBoxInput {
   };
 
   private readonly up = (e: PointerEvent): void => {
-    if (!this.enabled || !this.editor.dragging) return;
+    if (!this.enabled || e.pointerId !== this.activePointerId) return;
+    this.activePointerId = null;
     if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
     this.editor.pointerUp();
     this.onChange();
   };
 
   private readonly cancel = (): void => {
+    const id = this.activePointerId;
+    this.activePointerId = null;
+    if (id !== null && this.canvas.hasPointerCapture(id)) this.canvas.releasePointerCapture(id);
     if (!this.editor.dragging) return;
     this.editor.cancel();
     this.onChange();
   };
 
   private readonly key = (e: KeyboardEvent): void => {
-    if (e.key === 'Escape' && this.editor.dragging) this.cancel();
+    if (e.key === 'Escape') this.cancel();
   };
 }

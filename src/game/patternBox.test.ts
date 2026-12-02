@@ -65,6 +65,17 @@ describe('pattern box geometry', () => {
     expect(dragBox(box, 'e', -195, 0, W, H)).toEqual(box); // 5 px wide: refused
   });
 
+  it('clamps a resize to the frame', () => {
+    expect(dragBox(box, 'se', 9999, 9999, W, H)).toEqual({ ...box, x2: W, y2: H });
+    expect(dragBox(box, 'nw', -9999, -9999, W, H)).toEqual({ ...box, x1: 0, y1: 0 });
+  });
+
+  it('on a tiny box takes the nearer edge', () => {
+    const tiny = { x1: 100, y1: 100, x2: 110, y2: 110 };
+    expect(hitTest(tiny, 102, 108, 8)).toBe('sw'); // both y edges in reach: the bottom is nearer
+    expect(hitTest(tiny, 108, 102, 8)).toBe('ne');
+  });
+
   it('scales with the frame', () => {
     expect(
       scaleBox(box, { widthPx: 640, heightPx: 360 }, { widthPx: 1280, heightPx: 720 }),
@@ -151,6 +162,15 @@ describe('PatternBoxEditor', () => {
     expect(e.box).toEqual({ x1: 200, y1: 100, x2: 600, y2: 500 });
     e.setFrame(1280, 720); // same size: no change
     expect(e.box).toEqual({ x1: 200, y1: 100, x2: 600, y2: 500 });
+  });
+
+  it('a frame change drops a draft being drawn', () => {
+    const e = editor();
+    e.pointerDown(300, 200, 6);
+    e.pointerMove(100, 50);
+    expect(e.displayBox).not.toBeNull();
+    e.setFrame(1280, 720);
+    expect(e.displayBox).toBeNull();
   });
 
   it('ignores input before it knows the frame', () => {
