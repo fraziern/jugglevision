@@ -531,6 +531,60 @@ describe('TrackManager: ROI blob updates', () => {
     expect(m.tracks[0]?.xPx).toBeCloseTo(100, 0);
   });
 
+  describe('judging a restart', () => {
+    /** A track at rest at x = 100 for 13 frames; counts the restarts a measurement 30 px off causes. */
+    function restartsAfter(
+      opts: { resetRadiusPx?: number; blobResetRadiusPx?: number; restartSigmas?: number },
+      via: 'blob' | 'detection',
+      offPx = 30,
+    ): number {
+      let restarts = 0;
+      const m = new TrackManager({
+        filter: { gPxPerS2: 0 },
+        ...opts,
+        onEvent: (e) => {
+          if (e.kind === 'restart') restarts++;
+        },
+      });
+      for (let i = 0; i < 13; i++) {
+        m.advance(i / 60);
+        m.ingest(i / 60, [det(100, 300)]);
+      }
+      restarts = 0;
+      const id = m.tracks[0]?.id ?? -1;
+      m.advance(13 / 60);
+      if (via === 'blob') m.applyBlob(id, 100 + offPx, 300, 13 / 60);
+      else m.ingest(13 / 60, [det(100 + offPx, 300)]);
+      return restarts;
+    }
+
+    it('restarts on a jump bigger than the radius and than the filter can explain', () => {
+      expect(restartsAfter({ restartSigmas: 3 }, 'blob')).toBe(1);
+      expect(restartsAfter({ restartSigmas: 3 }, 'detection')).toBe(1);
+    });
+
+    it('absorbs a jump over the radius that is within the expected spread', () => {
+      expect(restartsAfter({ restartSigmas: 1000 }, 'blob')).toBe(0);
+      expect(restartsAfter({ restartSigmas: 1000 }, 'detection')).toBe(0);
+    });
+
+    it('restartSigmas 0 leaves the radius alone to decide', () => {
+      expect(restartsAfter({ restartSigmas: 0 }, 'blob')).toBe(1);
+      expect(restartsAfter({ restartSigmas: 0 }, 'blob', 8)).toBe(0);
+    });
+
+    it('has its own radius for blobs', () => {
+      const opts = { resetRadiusPx: 12, blobResetRadiusPx: 45 };
+      expect(restartsAfter(opts, 'blob')).toBe(0);
+      expect(restartsAfter(opts, 'detection')).toBe(1);
+    });
+
+    it('rejects a negative number of sigmas and a non-positive blob radius', () => {
+      expect(() => new TrackManager({ restartSigmas: -1 })).toThrow(RangeError);
+      expect(() => new TrackManager({ blobResetRadiusPx: 0 })).toThrow(RangeError);
+    });
+  });
+
   it('advancing twice to the same time does not break a later measurement', () => {
     const m = new TrackManager({ filter: { gPxPerS2: 0 } });
     for (let i = 0; i < 6; i++) {

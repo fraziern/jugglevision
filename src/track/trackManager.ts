@@ -100,6 +100,14 @@ export interface TrackManagerOptions {
   holdRadiusPx?: number;
   /** A matched detection farther than this from the prediction means the motion model broke (a throw, a catch): the filter restarts on it. Default 12 px. */
   resetRadiusPx?: number;
+  /** Like `resetRadiusPx`, for a color-search blob (they jitter more than detections). Default = `resetRadiusPx`. */
+  blobResetRadiusPx?: number;
+  /**
+   * A measurement also has to be this many standard deviations (the filter's position spread plus
+   * the measurement's) off the prediction to restart the filter; a smaller jump is an ordinary
+   * update. 0 turns this off (the radius alone decides). Default 3.
+   */
+  restartSigmas?: number;
   /** A filter restart that moves the ring farther than this breaks the trail line. Default 100 px (720 px high frame). */
   trailBreakPx?: number;
   /** See `holdRadiusPx`. Default 0.15 s. */
@@ -256,6 +264,8 @@ export class TrackManager {
   private readonly holdRadiusPx: number;
   private readonly holdWindowSec: number;
   private readonly resetRadiusPx: number;
+  private readonly blobResetRadiusPx: number;
+  private readonly restartSigmas: number;
   private readonly trailBreakPx: number;
   private readonly roiSigmaPx: number;
   private readonly filterOptions: GravityKalmanOptions;
@@ -289,6 +299,10 @@ export class TrackManager {
     this.holdRadiusPx = opts.holdRadiusPx ?? 5;
     this.holdWindowSec = opts.holdWindowSec ?? 0.15;
     this.resetRadiusPx = opts.resetRadiusPx ?? 12;
+    this.blobResetRadiusPx = opts.blobResetRadiusPx ?? this.resetRadiusPx;
+    this.restartSigmas = opts.restartSigmas ?? 3;
+    if (!(this.restartSigmas >= 0) || !Number.isFinite(this.restartSigmas))
+      throw new RangeError('restartSigmas must be zero or positive');
     this.trailBreakPx = opts.trailBreakPx ?? 100;
     this.roiSigmaPx = opts.roiSigmaPx ?? 3;
     this.filterOptions = opts.filter ?? {};
@@ -303,6 +317,7 @@ export class TrackManager {
       ['holdRadiusPx', this.holdRadiusPx],
       ['holdWindowSec', this.holdWindowSec],
       ['resetRadiusPx', this.resetRadiusPx],
+      ['blobResetRadiusPx', this.blobResetRadiusPx],
       ['roiSigmaPx', this.roiSigmaPx],
     ] as const) {
       if (!(value > 0) || !Number.isFinite(value)) throw new RangeError(`${name} must be positive`);
@@ -444,7 +459,7 @@ export class TrackManager {
       });
       return;
     }
-    if (t.sinceRestart >= 3 && offPathPx > this.resetRadiusPx) {
+    if (this.pathBroke(t, offPathPx, this.blobResetRadiusPx, this.roiSigmaPx)) {
       // The ball left the model's path (a throw, a catch): do not wait for a detection to say so.
       // Waiting for a second blob to confirm was tried and was worse: most far blobs are real.
       // Not if something newer was measured since: the path already has that, and a restart
@@ -631,7 +646,12 @@ export class TrackManager {
       t.status = 'active';
     } else if (
       restart ||
-      (t.sinceRestart >= 3 && this.pastDistance(t, xPx, yPx, lagSec) > this.resetRadiusPx)
+      this.pathBroke(
+        t,
+        this.pastDistance(t, xPx, yPx, lagSec),
+        this.resetRadiusPx,
+        this.filterOptions.measurementSigmaPx ?? 2,
+      )
     ) {
       // A throw or a catch (or a hand that moved): the current motion model no longer
       // holds, so restart the filter on the detection and advance it by the lag.
@@ -810,6 +830,22 @@ export class TrackManager {
     }
   }
 
+  /**
+   * Did the ball leave the model's path (a throw, a catch)? Only when it is off by more than the
+   * radius and by more than the filter and the measurement can explain, and the filter has had a
+   * few measurements to settle.
+   */
+  private pathBroke(
+    t: InternalTrack,
+    offPathPx: number,
+    radiusPx: number,
+    measSigmaPx: number,
+  ): boolean {
+    if (t.sinceRestart < 3 || offPathPx <= radiusPx) return false;
+    const sigma = t.kf.positionSigmaPx;
+    return offPathPx > this.restartSigmas * Math.hypot(sigma.x, sigma.y, measSigmaPx);
+  }
+
   private pastDistance(t: InternalTrack, xPx: number, yPx: number, lagSec: number): number {
     const at = t.kf.meanAt(-lagSec, !t.held);
     return Math.hypot(xPx - at.xPx, yPx - at.yPx);
@@ -924,7 +960,9 @@ export function trackerOptionsForFrame(heightPx: number): TrackManagerOptions {
     maxYPx: 1.3 * heightPx,
     restartVelocitySigmaPxPerS: 400 * s,
     dormantGatePx: 80 * s,
-    resetRadiusPx: 12 * s,
+    resetRadiusPx: 20 * s,
+    blobResetRadiusPx: 30 * s,
+    restartSigmas: 4,
     trailBreakPx: 100 * s,
     roiSigmaPx: 3 * s,
     holdRadiusPx: 5 * s,
