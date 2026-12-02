@@ -56,6 +56,8 @@ export interface TrackManagerOptions {
   dormantTimeoutSec?: number;
   /** An active or tentative track without a detection for this long is dropped (or goes dormant if held). Default 0.5 s. */
   maxCoastSec?: number;
+  /** A track unseen for longer than this (s) stops extending its trail: the guess is not drawn. Default 0.2. */
+  coastTrailSec?: number;
   /** Fastest plausible ball, for the gate of a held ball. Default 2200 px/s (720 px high frame). */
   maxSpeedPxPerS?: number;
   /**
@@ -65,6 +67,12 @@ export interface TrackManagerOptions {
    * has its velocity forgotten. Default 4300 px/s (720 px high frame).
    */
   maxFlightSpeedPxPerS?: number;
+  /**
+   * A track predicted to be falling below this y (a bit beyond the frame's bottom edge) is
+   * dropped: a ball that fell out of sight is not coming back, and its coasting prediction would
+   * draw a line far below the frame. Default: no limit.
+   */
+  maxYPx?: number;
   /** How fast the reach of a dormant track grows while it is unseen. Default 900 px/s (720 px high frame). */
   reachSpeedPxPerS?: number;
   /** Uncertainty of the velocity guessed when a filter restarts. Default 400 px/s (720 px high frame). */
@@ -176,9 +184,11 @@ export class TrackManager {
   private readonly heldSpeedPxPerS: number;
   private readonly dormantTimeoutSec: number;
   private readonly maxCoastSec: number;
+  private readonly coastTrailSec: number;
   private readonly maxSpeedPxPerS: number;
   private readonly reachSpeedPxPerS: number;
   private readonly maxFlightSpeedPxPerS: number;
+  private readonly maxYPx: number;
   private readonly restartVelocitySigmaPxPerS: number;
   private nextId: number;
   private readonly maxReachPx: number;
@@ -203,9 +213,11 @@ export class TrackManager {
       throw new RangeError('maxMissedRounds must be an integer');
     this.dormantTimeoutSec = opts.dormantTimeoutSec ?? 5;
     this.maxCoastSec = opts.maxCoastSec ?? 0.5;
+    this.coastTrailSec = opts.coastTrailSec ?? 0.2;
     this.maxSpeedPxPerS = opts.maxSpeedPxPerS ?? 2200;
     this.reachSpeedPxPerS = opts.reachSpeedPxPerS ?? 900;
     this.maxFlightSpeedPxPerS = opts.maxFlightSpeedPxPerS ?? 4300;
+    this.maxYPx = opts.maxYPx ?? Number.POSITIVE_INFINITY;
     this.restartVelocitySigmaPxPerS = opts.restartVelocitySigmaPxPerS ?? 400;
     this.nextId = opts.firstId ?? 1;
     this.maxReachPx = opts.maxReachPx ?? 6 * this.dormantGatePx;
@@ -270,10 +282,17 @@ export class TrackManager {
           t.history = [{ tSec, snap: t.kf.snapshot(), meas: [] }];
           t.sinceRestart = 0;
         }
+        if (!t.held && v.yPx > this.maxYPx && v.vyPxPerS > 0) t.status = 'dead';
         // No detection for too long (the detector stalled or lost the ball): a model that
         // keeps falling under gravity is no longer a guess worth showing.
         if (tSec - Math.max(t.lastHitSec, t.lastBlobSec) > this.maxCoastSec)
           t.status = t.held ? 'dormant' : 'dead';
+      }
+      // Unseen for a while: the model is guessing (a caught or hidden ball keeps "falling" in it).
+      // Don't draw the guess; the next measured point starts a new piece of the line.
+      if (tSec - Math.max(t.lastHitSec, t.lastBlobSec) > this.coastTrailSec && !t.held) {
+        t.trailGap = true;
+        continue;
       }
       const s = t.kf.state;
       t.trail.push(
@@ -740,6 +759,7 @@ export function trackerOptionsForFrame(heightPx: number): TrackManagerOptions {
     maxSpeedPxPerS: 2200 * s,
     reachSpeedPxPerS: 900 * s,
     maxFlightSpeedPxPerS: 4300 * s,
+    maxYPx: 1.3 * heightPx,
     restartVelocitySigmaPxPerS: 400 * s,
     dormantGatePx: 80 * s,
     resetRadiusPx: 12 * s,

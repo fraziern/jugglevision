@@ -647,3 +647,38 @@ describe('TrackManager: a measurement that needs an impossible speed', () => {
     expect(Math.hypot(t?.vxPxPerS ?? 0, t?.vyPxPerS ?? 0)).toBeLessThan(1500);
   });
 });
+
+describe('TrackManager: a ball that fell out of the frame', () => {
+  it('is dropped once it is predicted below maxYPx, not drawn falling for half a second', () => {
+    const m = new TrackManager({ filter: { gPxPerS2: 2400 }, maxYPx: 800, maxCoastSec: 5 });
+    for (let i = 0; i < 6; i++) {
+      m.advance(i / 60);
+      m.ingest(i / 60, [det(100, 700 + 2 * i)]);
+    }
+    expect(m.tracks).toHaveLength(1);
+    let tSec = 6 / 60;
+    for (let i = 0; i < 90 && m.tracks.length > 0; i++, tSec += 1 / 60) m.advance(tSec);
+    expect(m.tracks).toHaveLength(0);
+    expect(tSec).toBeLessThan(1.2);
+  });
+});
+
+describe('TrackManager: trail while unseen', () => {
+  it('stops drawing the guess after coastTrailSec, and starts a gap when the ball is seen again', () => {
+    const m = new TrackManager({ filter: { gPxPerS2: 2400 }, coastTrailSec: 0.1, maxCoastSec: 1 });
+    for (let i = 0; i < 6; i++) {
+      m.advance(i / 60);
+      m.ingest(i / 60, [det(100, 300)]);
+    }
+    for (let i = 6; i < 30; i++) m.advance(i / 60); // unseen for 0.4 s
+    const unseen = m.tracks[0]?.trail.filter((p) => p.tSec > 6 / 60 + 0.1 + 1e-6) ?? [];
+    expect(unseen).toHaveLength(0);
+    m.advance(30 / 60);
+    const guess = m.tracks[0];
+    m.ingest(30 / 60, [det((guess?.xPx ?? 0) + 3, (guess?.yPx ?? 0) + 3)]); // where the model says
+    expect(m.tracks).toHaveLength(1);
+    m.advance(31 / 60); // the next frame is the first drawn again
+    const last = m.tracks[0]?.trail.at(-1);
+    expect(last?.gap).toBe(true);
+  });
+});
