@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import { TrackLog } from './trackLog';
+import { TrackManager } from './trackManager';
+
+const meta = { clip: 'clip.mp4', widthPx: 1920, heightPx: 1080, options: {} };
+
+describe('TrackLog', () => {
+  it('records frames, detections and blobs with rounded numbers', () => {
+    const log = new TrackLog();
+    log.detections(1.23456, 1.2, [{ x1: 10.4, y1: 20.6, x2: 50.2, y2: 60.9, score: 0.8765 }]);
+    log.blob(1.3, 1.25, 4, { xPx: 100.4, yPx: 200.5, pixels: 321 });
+    log.blob(1.3, 1.25, 5, null);
+    const out = log.toJSON(meta);
+    expect(out.records[0]).toEqual({ k: 'd', now: 1.235, t: 1.2, boxes: [[10, 21, 50, 61, 0.88]] });
+    expect(out.records[1]).toEqual({ k: 'b', now: 1.3, t: 1.25, id: 4, x: 100, y: 201, px: 321 });
+    expect(out.records[2]).toEqual({
+      k: 'b',
+      now: 1.3,
+      t: 1.25,
+      id: 5,
+      x: null,
+      y: null,
+      px: null,
+    });
+  });
+
+  it('keeps only the most recent records', () => {
+    const log = new TrackLog(100);
+    for (let i = 0; i < 250; i++) log.note(i, 'x');
+    expect(log.length).toBeLessThanOrEqual(100);
+    const last = log.toJSON(meta).records.at(-1);
+    expect(last).toEqual({ k: 'n', t: 249, what: 'x' });
+  });
+
+  it('survives JSON round trip with tracker events and frames from a real tracker', () => {
+    const log = new TrackLog();
+    const m = new TrackManager({
+      filter: { gPxPerS2: 0 },
+      onEvent: (e) => {
+        log.event(e);
+      },
+    });
+    const det = (x: number, y: number) => ({
+      box: { x1: x - 20, y1: y - 20, x2: x + 20, y2: y + 20 },
+      score: 0.9,
+      classId: 0,
+    });
+    for (let i = 0; i < 8; i++) {
+      m.advance(i / 60);
+      m.ingest(i / 60, [det(100, 300)]);
+      log.frame(i / 60, m.tracks);
+    }
+    m.advance(8 / 60);
+    m.ingest(8 / 60, [det(180, 300)]); // a far detection: the filter restarts
+    const text = JSON.stringify(log.toJSON(meta));
+    const back = JSON.parse(text) as ReturnType<TrackLog['toJSON']>;
+    const kinds = back.records.map((r) => (r.k === 'e' ? `e:${String(r.kind)}` : r.k));
+    expect(kinds).toContain('e:birth');
+    expect(kinds).toContain('e:restart');
+    expect(kinds.filter((k) => k === 'f')).toHaveLength(8);
+    const restart = back.records.find((r) => r.k === 'e' && r.kind === 'restart');
+    expect(restart).toMatchObject({ cause: 'detection' });
+    expect(Number((restart as Record<string, unknown> | undefined)?.toXPx)).toBeCloseTo(180, 0);
+  });
+});

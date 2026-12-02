@@ -63,6 +63,8 @@ export interface TrackManagerOptions {
    * ignored: it is another thing of the same color, not a ball that left its path. Default 2.5.
    */
   blobReachSizes?: number;
+  /** Called for each restart, ignored blob, birth and death, for the track log. */
+  onEvent?: (event: TrackEvent) => void;
   /** Fastest plausible ball, for the gate of a held ball. Default 2200 px/s (720 px high frame). */
   maxSpeedPxPerS?: number;
   /**
@@ -109,6 +111,47 @@ export interface TrailPoint {
   /** The filter restarted here (a throw, a catch, a jump): do not draw a line from the previous point. */
   gap?: boolean;
 }
+
+/** Why a filter restarted. */
+export type RestartCause = 'blob' | 'detection' | 'dormant' | 'speed';
+
+/** Something the tracker decided, for the track log (`onEvent`). Times are media seconds. */
+export type TrackEvent =
+  | {
+      kind: 'restart';
+      cause: RestartCause;
+      nowSec: number;
+      /** The frame the measurement is of. */
+      tSec: number;
+      id: number;
+      fromXPx: number;
+      fromYPx: number;
+      toXPx: number;
+      toYPx: number;
+      vxPxPerS: number;
+      vyPxPerS: number;
+      /** True when the restart guessed a velocity from the previous measurement. */
+      guessedVelocity: boolean;
+    }
+  | {
+      kind: 'blobIgnored';
+      reason: 'reach' | 'speed';
+      nowSec: number;
+      tSec: number;
+      id: number;
+      xPx: number;
+      yPx: number;
+      offPathPx: number;
+    }
+  | { kind: 'birth'; nowSec: number; xPx: number; yPx: number }
+  | {
+      kind: 'death';
+      reason: 'coast' | 'fell';
+      nowSec: number;
+      id: number;
+      xPx: number;
+      yPx: number;
+    };
 
 export interface Track {
   /** 0 while tentative; a confirmed track keeps its ID for life. */
@@ -191,6 +234,7 @@ export class TrackManager {
   private readonly maxCoastSec: number;
   private readonly coastTrailSec: number;
   private readonly blobReachSizes: number;
+  private readonly onEvent: ((event: TrackEvent) => void) | undefined;
   private readonly maxSpeedPxPerS: number;
   private readonly reachSpeedPxPerS: number;
   private readonly maxFlightSpeedPxPerS: number;
@@ -221,6 +265,7 @@ export class TrackManager {
     this.maxCoastSec = opts.maxCoastSec ?? 0.5;
     this.coastTrailSec = opts.coastTrailSec ?? 0.2;
     this.blobReachSizes = opts.blobReachSizes ?? 2.5;
+    this.onEvent = opts.onEvent;
     this.maxSpeedPxPerS = opts.maxSpeedPxPerS ?? 2200;
     this.reachSpeedPxPerS = opts.reachSpeedPxPerS ?? 900;
     this.maxFlightSpeedPxPerS = opts.maxFlightSpeedPxPerS ?? 4300;
@@ -289,11 +334,32 @@ export class TrackManager {
           t.history = [{ tSec, snap: t.kf.snapshot(), meas: [] }];
           t.sinceRestart = 0;
         }
-        if (!t.held && v.yPx > this.maxYPx && v.vyPxPerS > 0) t.status = 'dead';
+        if (!t.held && v.yPx > this.maxYPx && v.vyPxPerS > 0) {
+          t.status = 'dead';
+          this.onEvent?.({
+            kind: 'death',
+            reason: 'fell',
+            nowSec: tSec,
+            id: t.id,
+            xPx: v.xPx,
+            yPx: v.yPx,
+          });
+        }
         // No detection for too long (the detector stalled or lost the ball): a model that
         // keeps falling under gravity is no longer a guess worth showing.
-        if (tSec - Math.max(t.lastHitSec, t.lastBlobSec) > this.maxCoastSec)
+        if (tSec - Math.max(t.lastHitSec, t.lastBlobSec) > this.maxCoastSec) {
+          if (!t.held) {
+            this.onEvent?.({
+              kind: 'death',
+              reason: 'coast',
+              nowSec: tSec,
+              id: t.id,
+              xPx: v.xPx,
+              yPx: v.yPx,
+            });
+          }
           t.status = t.held ? 'dormant' : 'dead';
+        }
       }
       // Unseen for a while: the model is guessing (a caught or hidden ball keeps "falling" in it).
       // Don't draw the guess; the next measured point starts a new piece of the line.
@@ -353,7 +419,19 @@ export class TrackManager {
     // Something of the ball's color far from where it can be (a red cord on the floor, a light on
     // the shelf) is not the ball. Throws and catches bend the path by a ball or two, not more.
     const sigma = t.kf.positionSigmaPx;
-    if (offPathPx > this.blobReachSizes * t.sizePx + 4 * Math.max(sigma.x, sigma.y)) return;
+    if (offPathPx > this.blobReachSizes * t.sizePx + 4 * Math.max(sigma.x, sigma.y)) {
+      this.onEvent?.({
+        kind: 'blobIgnored',
+        reason: 'reach',
+        nowSec: this.nowSec,
+        tSec,
+        id,
+        xPx,
+        yPx,
+        offPathPx,
+      });
+      return;
+    }
     if (t.sinceRestart >= 3 && offPathPx > this.resetRadiusPx) {
       // The ball left the model's path (a throw, a catch): do not wait for a detection to say so.
       // Waiting for a second blob to confirm was tried and was worse: most far blobs are real.
@@ -362,12 +440,24 @@ export class TrackManager {
       if (tSec < t.lastMeasSec - 1e-9) return;
       // (A restart clears the history, so blobs for the frames before it find no entry and are
       // dropped: they are older than the restart anyway.)
-      this.restartFilter(t, xPx, yPx, lagSec);
+      this.restartFilter(t, xPx, yPx, lagSec, 'blob');
       t.recent = [];
       t.held = false;
       t.sinceRestart = 0;
     } else {
-      if (!this.measureAt(t, xPx, yPx, lagSec, this.roiSigmaPx, false)) return;
+      if (!this.measureAt(t, xPx, yPx, lagSec, this.roiSigmaPx, false)) {
+        this.onEvent?.({
+          kind: 'blobIgnored',
+          reason: 'speed',
+          nowSec: this.nowSec,
+          tSec,
+          id,
+          xPx,
+          yPx,
+          offPathPx,
+        });
+        return;
+      }
       t.sinceRestart++;
     }
     t.lastBlobSec = Math.max(t.lastBlobSec, tSec);
@@ -499,7 +589,7 @@ export class TrackManager {
     let restarted = false;
     if (t.status === 'dormant') {
       // The ball moved while unseen: restart the filter at the detection, at the current time.
-      this.restartFilter(t, xPx, yPx, lagSec);
+      this.restartFilter(t, xPx, yPx, lagSec, 'dormant');
       t.recent = [];
       t.held = false;
       restarted = true;
@@ -511,14 +601,14 @@ export class TrackManager {
     ) {
       // A throw or a catch (or a hand that moved): the current motion model no longer
       // holds, so restart the filter on the detection and advance it by the lag.
-      this.restartFilter(t, xPx, yPx, lagSec);
+      this.restartFilter(t, xPx, yPx, lagSec, 'detection');
       restarted = true;
       t.recent = [];
       t.held = false;
     } else if (!this.measureAt(t, xPx, yPx, lagSec, undefined, true)) {
       // Would need an impossible speed to be this ball: the detection is right, the model is
       // not. Start over there (the trail breaks if it is far).
-      this.restartFilter(t, xPx, yPx, lagSec);
+      this.restartFilter(t, xPx, yPx, lagSec, 'speed');
       restarted = true;
       t.recent = [];
       t.held = false;
@@ -552,18 +642,43 @@ export class TrackManager {
    * positions (loosely: the motion changed). Without the guess a fresh restart shows the ball's
    * old position until the next round; it halved the far-from-the-ball frames on the G3 clip.
    */
-  private restartFilter(t: InternalTrack, xPx: number, yPx: number, lagSec: number): void {
+  private restartFilter(
+    t: InternalTrack,
+    xPx: number,
+    yPx: number,
+    lagSec: number,
+    cause: RestartCause,
+  ): void {
     t.history = []; // snapshots from before the restart no longer describe this filter
     const before = t.kf.state;
     const dtSec = this.nowSec - lagSec - t.lastMeasSec;
     const vxGuess = (xPx - t.lastMeasXPx) / dtSec;
     const vyGuess = (yPx - t.lastMeasYPx) / dtSec;
-    if (dtSec > 0 && dtSec <= 0.15 && Math.hypot(vxGuess, vyGuess) <= this.maxFlightSpeedPxPerS) {
+    const guessedVelocity =
+      dtSec > 0 && dtSec <= 0.15 && Math.hypot(vxGuess, vyGuess) <= this.maxFlightSpeedPxPerS;
+    if (guessedVelocity) {
       t.kf.init(xPx, yPx, vxGuess, vyGuess, this.restartVelocitySigmaPxPerS);
     } else {
       t.kf.init(xPx, yPx);
     }
     t.kf.predict(lagSec);
+    if (this.onEvent !== undefined) {
+      const now = t.kf.state;
+      this.onEvent({
+        kind: 'restart',
+        cause,
+        nowSec: this.nowSec,
+        tSec: this.nowSec - lagSec,
+        id: t.id,
+        fromXPx: before.xPx,
+        fromYPx: before.yPx,
+        toXPx: now.xPx,
+        toYPx: now.yPx,
+        vxPxPerS: now.vxPxPerS,
+        vyPxPerS: now.vyPxPerS,
+        guessedVelocity,
+      });
+    }
     // Start the history again here, so a result for this very frame can still be applied.
     t.history.push({ tSec: this.nowSec, snap: t.kf.snapshot(), meas: [] });
     // Only a real jump starts a new stroke; a small correction keeps the line continuous.
@@ -707,6 +822,7 @@ export class TrackManager {
     color: ColorSample | undefined,
     sizePx: number,
   ): void {
+    this.onEvent?.({ kind: 'birth', nowSec: this.nowSec, xPx, yPx });
     const kf = new GravityKalman(this.filterOptions);
     kf.init(xPx, yPx);
     kf.predict(lagSec);

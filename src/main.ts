@@ -9,6 +9,8 @@ import { DetectionController } from './ui/detectionController';
 import { availableModels } from './detect/models';
 import { drawDetections } from './ui/detectionOverlay';
 import { drawTracks } from './ui/trackOverlay';
+import { downloadTextFile } from './ui/downloadFile';
+import { TrackLog } from './track/trackLog';
 import { LiveErrorMeter } from './track/liveError';
 import {
   TrackManager,
@@ -49,7 +51,15 @@ controls.onScrubChange = (scrubbing) => {
   else scheduler.endSeekGesture();
 };
 const frameStats = new FrameStats();
-let tracker = new TrackManager();
+/** What the tracker saw and decided, for the "Save track log" button (SPEC 2.8). */
+const trackLog = new TrackLog();
+/** The frame on screen, so detector and color-search results can say when they arrived. */
+let lastFrameSec = 0;
+let tracker = new TrackManager({
+  onEvent: (e) => {
+    trackLog.event(e);
+  },
+});
 let trackerHeightPx = 0;
 const roiClient = new RoiClient();
 /** Dev only: `?opts={"resetRadiusPx":30}` overrides tracker options, to try values on a clip. */
@@ -90,6 +100,18 @@ let loadedClip: VideoInfo | null = null;
 /** Listeners on the active source's <video>; aborted when it changes. */
 let videoListeners: AbortController | null = null;
 
+byId('save-log-button', HTMLButtonElement).addEventListener('click', () => {
+  const heightPx = trackerHeightPx;
+  trackLog.note(lastFrameSec, 'saved'); // marks the moment you pressed the button
+  const log = trackLog.toJSON({
+    clip: loadedClip?.name ?? 'camera',
+    widthPx: activeSource?.video.videoWidth ?? 0,
+    heightPx,
+    options: heightPx > 0 ? { ...trackerOptionsForFrame(heightPx), ...devTrackerOptions } : {},
+  });
+  const base = (loadedClip?.name ?? 'camera').replace(/\.[^.]+$/, '').replace(/[^\w-]+/g, '_');
+  downloadTextFile(`track-log-${base}-${lastFrameSec.toFixed(1)}s.json`, JSON.stringify(log));
+});
 videoCanvas.mirrored = mirrorToggle.checked;
 mirrorToggle.addEventListener('change', () => {
   videoCanvas.mirrored = mirrorToggle.checked;
@@ -105,6 +127,11 @@ detection.onResult = () => {
   if (tSec !== null) {
     const startMs = performance.now();
     tracker.ingest(tSec, detection.ballDetections);
+    trackLog.detections(
+      lastFrameSec,
+      tSec,
+      detection.ballDetections.map((d) => ({ ...d.box, score: d.score })),
+    );
     ringError.compare(
       tSec,
       detection.ballDetections.map((d) => ({
@@ -120,6 +147,7 @@ detection.onResult = () => {
 roiClient.onResult = (tSec, results, workerMs) => {
   const startMs = performance.now();
   for (const r of results) {
+    trackLog.blob(lastFrameSec, tSec, r.id, r.blob);
     if (r.blob !== null) tracker.applyBlob(r.id, r.blob.xPx, r.blob.yPx, tSec);
   }
   if (results.length > 0) {
@@ -148,6 +176,7 @@ scheduler.onFrame((frame) => {
   if (frame.discontinuity) {
     detection.clearResults();
     tracker.reset();
+    trackLog.note(frame.mediaTimeSec, 'discontinuity');
     roiClient.cancel(); // its answer is about the old moment
     ringError.reset();
   }
@@ -159,10 +188,15 @@ scheduler.onFrame((frame) => {
       ...trackerOptionsForFrame(heightPx),
       ...devTrackerOptions,
       firstId: tracker.nextTrackId,
+      onEvent: (e) => {
+        trackLog.event(e);
+      },
     });
   }
   const trackStartMs = performance.now();
+  lastFrameSec = frame.mediaTimeSec;
   tracker.advance(frame.mediaTimeSec);
+  trackLog.frame(frame.mediaTimeSec, tracker.tracks);
   if (roiEnabled && activeSource !== null && !roiClient.busy) {
     const regions = tracker.roiRequests();
     if (regions.length > 0) void roiClient.search(activeSource.video, frame.mediaTimeSec, regions);
@@ -306,6 +340,7 @@ async function activate(source: FrameSource, start: () => Promise<VideoInfo>): P
 function openClip(load: () => Promise<VideoInfo>): Promise<void> {
   return activate(fileSource, async () => {
     loadedClip = null; // the element's previous clip is being replaced
+    trackLog.clear();
     const info = await load();
     loadedClip = info;
     return info;

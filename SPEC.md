@@ -186,6 +186,7 @@ Each step is small, self-contained, and ends with a **Done when** check that can
 - **2.7 Gravity estimate.** Fit `gPxPerS2` from completed flight segments (robust median) and feed it back into the filter. The HUD shows the value.
   *Done when:* synthetic data recovers g within 2%, and on a fixture clip the estimate settles within ~5 s and stays steady.
 - **2.8 Track log + ID-stability metric.** Dev-mode export of the per-frame track log as JSON; `npm run eval:tracks` computes the % of flight frames with a stable ID.
+  *Started early (2026-12-02), to find the line artifacts of 2.5 on the user's own machine:* a "Save track log" button (any build, not only dev) downloads the log: per-frame tracks, detector results, color-search answers, and the tracker's decisions (`TrackManager` option `onEvent`: restart with its cause, blob ignored with its reason, birth, death), plus a note when the button was pressed and at every seek. Still to do for 2.8: the ID-stability metric and `npm run eval:tracks` reading these files.
   *Done when:* ≥ 95% on the lights-on fixture clips (the first M3 acceptance criterion).
 
 ### M3 — Targets & hits (MVP)
