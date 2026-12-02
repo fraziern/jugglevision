@@ -58,6 +58,13 @@ export interface TrackManagerOptions {
   maxCoastSec?: number;
   /** Fastest plausible ball, for the gate of a held ball. Default 2200 px/s (720 px high frame). */
   maxSpeedPxPerS?: number;
+  /**
+   * Fastest a ball can fly (a throw from the bottom of the frame to its top and a bit more is
+   * about 5 frame heights per second). A restart does not guess a velocity beyond it (two
+   * measurements of different balls would make one up), and a track filtered beyond 1.5 times it
+   * has its velocity forgotten. Default 4300 px/s (720 px high frame).
+   */
+  maxFlightSpeedPxPerS?: number;
   /** How fast the reach of a dormant track grows while it is unseen. Default 900 px/s (720 px high frame). */
   reachSpeedPxPerS?: number;
   /** Uncertainty of the velocity guessed when a filter restarts. Default 400 px/s (720 px high frame). */
@@ -171,6 +178,7 @@ export class TrackManager {
   private readonly maxCoastSec: number;
   private readonly maxSpeedPxPerS: number;
   private readonly reachSpeedPxPerS: number;
+  private readonly maxFlightSpeedPxPerS: number;
   private readonly restartVelocitySigmaPxPerS: number;
   private nextId: number;
   private readonly maxReachPx: number;
@@ -197,6 +205,7 @@ export class TrackManager {
     this.maxCoastSec = opts.maxCoastSec ?? 0.5;
     this.maxSpeedPxPerS = opts.maxSpeedPxPerS ?? 2200;
     this.reachSpeedPxPerS = opts.reachSpeedPxPerS ?? 900;
+    this.maxFlightSpeedPxPerS = opts.maxFlightSpeedPxPerS ?? 4300;
     this.restartVelocitySigmaPxPerS = opts.restartVelocitySigmaPxPerS ?? 400;
     this.nextId = opts.firstId ?? 1;
     this.maxReachPx = opts.maxReachPx ?? 6 * this.dormantGatePx;
@@ -252,6 +261,14 @@ export class TrackManager {
         t.history.push({ tSec, snap: t.kf.snapshot(), meas: [] });
         while (t.history.length > 1 && tSec - (t.history[0]?.tSec ?? tSec) > 0.6) {
           t.history.shift();
+        }
+        // Faster than any ball can fly: the filter was fed two different balls, or a bad blob.
+        // The position is probably still about right, the velocity is not: forget the velocity.
+        const v = t.kf.state;
+        if (Math.hypot(v.vxPxPerS, v.vyPxPerS) > 1.5 * this.maxFlightSpeedPxPerS) {
+          t.kf.init(v.xPx, v.yPx);
+          t.history = [{ tSec, snap: t.kf.snapshot(), meas: [] }];
+          t.sinceRestart = 0;
         }
         // No detection for too long (the detector stalled or lost the ball): a model that
         // keeps falling under gravity is no longer a guess worth showing.
@@ -498,14 +515,10 @@ export class TrackManager {
     t.history = []; // snapshots from before the restart no longer describe this filter
     const before = t.kf.state;
     const dtSec = this.nowSec - lagSec - t.lastMeasSec;
-    if (dtSec > 0 && dtSec <= 0.15) {
-      t.kf.init(
-        xPx,
-        yPx,
-        (xPx - t.lastMeasXPx) / dtSec,
-        (yPx - t.lastMeasYPx) / dtSec,
-        this.restartVelocitySigmaPxPerS,
-      );
+    const vxGuess = (xPx - t.lastMeasXPx) / dtSec;
+    const vyGuess = (yPx - t.lastMeasYPx) / dtSec;
+    if (dtSec > 0 && dtSec <= 0.15 && Math.hypot(vxGuess, vyGuess) <= this.maxFlightSpeedPxPerS) {
+      t.kf.init(xPx, yPx, vxGuess, vyGuess, this.restartVelocitySigmaPxPerS);
     } else {
       t.kf.init(xPx, yPx);
     }
@@ -705,6 +718,7 @@ export function trackerOptionsForFrame(heightPx: number): TrackManagerOptions {
     gatePx: 60 * s,
     maxSpeedPxPerS: 2200 * s,
     reachSpeedPxPerS: 900 * s,
+    maxFlightSpeedPxPerS: 4300 * s,
     restartVelocitySigmaPxPerS: 400 * s,
     dormantGatePx: 80 * s,
     resetRadiusPx: 12 * s,

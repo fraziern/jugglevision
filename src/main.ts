@@ -10,7 +10,11 @@ import { availableModels } from './detect/models';
 import { drawDetections } from './ui/detectionOverlay';
 import { drawTracks } from './ui/trackOverlay';
 import { LiveErrorMeter } from './track/liveError';
-import { TrackManager, trackerOptionsForFrame } from './track/trackManager';
+import {
+  TrackManager,
+  trackerOptionsForFrame,
+  type TrackManagerOptions,
+} from './track/trackManager';
 import { Hud } from './ui/hud';
 import { Ema } from './util/ema';
 import { PlaybackControls } from './ui/playbackControls';
@@ -48,6 +52,10 @@ const frameStats = new FrameStats();
 let tracker = new TrackManager();
 let trackerHeightPx = 0;
 const roiClient = new RoiClient();
+/** Dev only: `?opts={"resetRadiusPx":30}` overrides tracker options, to try values on a clip. */
+const devTrackerOptions: TrackManagerOptions = import.meta.env.DEV
+  ? (JSON.parse(new URLSearchParams(location.search).get('opts') ?? '{}') as TrackManagerOptions)
+  : {};
 /** Dev only: `?noroi` switches the color search off, to compare the ring error without it. */
 const roiEnabled = !(import.meta.env.DEV && new URLSearchParams(location.search).has('noroi'));
 /** How far the rings drawn were from the detector's balls, a few frames later (SPEC 2.5). */
@@ -148,6 +156,7 @@ scheduler.onFrame((frame) => {
     ringError = new LiveErrorMeter(0.05 * heightPx, { maxPairPx: 0.15 * heightPx });
     tracker = new TrackManager({
       ...trackerOptionsForFrame(heightPx),
+      ...devTrackerOptions,
       firstId: tracker.nextTrackId,
     });
   }
@@ -189,7 +198,10 @@ function updateHud(mediaTimeSec: number, frameIndex: number | null): void {
   const all = tracker.tracks;
   const live = all.filter((t) => t.status === 'active');
   const held = all.filter((t) => t.status === 'dormant');
-  hud.set('tracks', `${String(live.length)} active, ${String(held.length)} held`);
+  hud.set(
+    'tracks',
+    `${String(live.length)} active, ${String(held.length)} held, ${String(tracker.nextTrackId - 1)} IDs issued`,
+  );
   hud.set('tracker', Number.isNaN(trackerMs.value) ? '–' : `${trackerMs.value.toFixed(2)} ms`);
   hud.set(
     'color search',

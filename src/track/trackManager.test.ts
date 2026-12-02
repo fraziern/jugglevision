@@ -510,3 +510,67 @@ describe('TrackManager: ROI blob updates', () => {
     expect(m.tracks[0]?.coastSec).toBeLessThan(0.05);
   });
 });
+
+describe('TrackManager: impossible speeds', () => {
+  it('does not guess a velocity from two measurements too far apart to be one ball', () => {
+    const m = new TrackManager({
+      filter: { gPxPerS2: 0 },
+      maxFlightSpeedPxPerS: 3000,
+      resetRadiusPx: 5,
+    });
+    for (let i = 0; i < 6; i++) {
+      m.advance(i / 60);
+      m.ingest(i / 60, [det(100 + 2 * i, 300)]); // nearly at rest
+    }
+    // The next detection is another ball 55 px away one frame later: 3300 px/s if it were the same.
+    m.advance(6 / 60);
+    m.ingest(6 / 60, [det(165, 300)]);
+    const t = m.tracks.find((x) => x.status === 'active');
+    expect(t?.xPx).toBeCloseTo(165, 0);
+    expect(Math.hypot(t?.vxPxPerS ?? 0, t?.vyPxPerS ?? 0)).toBeLessThan(1);
+  });
+
+  it('still guesses the velocity when it is a possible one', () => {
+    const m = new TrackManager({
+      filter: { gPxPerS2: 0 },
+      maxFlightSpeedPxPerS: 3000,
+      resetRadiusPx: 5,
+    });
+    for (let i = 0; i < 6; i++) {
+      m.advance(i / 60);
+      m.ingest(i / 60, [det(100 + 2 * i, 300)]);
+    }
+    m.advance(6 / 60);
+    m.ingest(6 / 60, [det(145, 300)]); // 35 px in a frame: 2100 px/s
+    const t = m.tracks.find((x) => x.status === 'active');
+    expect(t?.vxPxPerS ?? 0).toBeGreaterThan(1000);
+  });
+
+  it('forgets the velocity of a track filtered to a speed no ball can have, and keeps the track', () => {
+    const m = new TrackManager({
+      filter: { gPxPerS2: 0 },
+      maxFlightSpeedPxPerS: 1000,
+      gatePx: 500,
+    });
+    for (let i = 0; i < 4; i++) {
+      m.advance(i / 60);
+      m.ingest(i / 60, [det(100, 300)]);
+    }
+    const id = m.tracks.find((t) => t.status === 'active')?.id;
+    expect(id).toBeGreaterThan(0);
+    // Steady 40 px per frame (2400 px/s): the filter converges on that speed. Right after each
+    // advance the speed is never above 1.5 times the limit, and it is the same track throughout.
+    let worstAfterAdvance = 0;
+    for (let i = 4; i < 30; i++) {
+      m.advance(i / 60);
+      const t = m.tracks.find((x) => x.status === 'active');
+      worstAfterAdvance = Math.max(
+        worstAfterAdvance,
+        Math.hypot(t?.vxPxPerS ?? 0, t?.vyPxPerS ?? 0),
+      );
+      expect(t?.id).toBe(id);
+      m.ingest(i / 60, [det(100 + 40 * (i - 3), 300)]);
+    }
+    expect(worstAfterAdvance).toBeLessThanOrEqual(1500 + 1e-6);
+  });
+});

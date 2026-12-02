@@ -7,7 +7,8 @@
  *
  * With untilTruthy=1 it polls the expression until it is not null/empty (up to 120 s); otherwise
  * it waits `waitSeconds` and evaluates once. `setupExpression` runs 6 s after the page loads
- * (e.g. to press a button). With the environment variable SHOT=<file.png> it also saves a
+ * (e.g. to press a button). With SAMPLE_EVERY=<seconds> it evaluates the expression repeatedly and
+ * prints the list; with SHOT_SERIES=<path prefix> it also saves a screenshot at each sample. With the environment variable SHOT=<file.png> it also saves a
  * screenshot of the page at the end. Needs the Vite dev server for local URLs.
  */
 import { spawn } from 'node:child_process';
@@ -99,6 +100,26 @@ if (until) {
     out = await evaluate();
     if (out !== 'null' && out !== '""') break;
   }
+} else if (process.env.SAMPLE_EVERY !== undefined) {
+  // A time series: the expression every N seconds until `waitSeconds` have passed.
+  const every = Number(process.env.SAMPLE_EVERY);
+  const samples: unknown[] = [];
+  for (let t = every; t <= waitSec; t += every) {
+    await sleep(every * 1000);
+    samples.push(JSON.parse(await evaluate()));
+    if (process.env.SHOT_SERIES !== undefined) {
+      const shot = (await send('Page.captureScreenshot', { format: 'png' })) as {
+        result?: { data?: string };
+      };
+      if (shot.result?.data !== undefined) {
+        writeFileSync(
+          `${process.env.SHOT_SERIES}${String(samples.length).padStart(2, '0')}.png`,
+          Buffer.from(shot.result.data, 'base64'),
+        );
+      }
+    }
+  }
+  out = JSON.stringify(samples);
 } else {
   await sleep(waitSec * 1000);
   out = await evaluate();
