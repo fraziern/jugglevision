@@ -12,6 +12,9 @@ import { drawTracks } from './ui/trackOverlay';
 import { PatternBoxEditor } from './game/patternBox';
 import { PatternBoxInput } from './ui/patternBoxInput';
 import { drawPatternBox } from './ui/patternBoxOverlay';
+import { TargetEditor, maxRadiusFrac, minRadiusFrac } from './game/targets';
+import { TargetInput } from './ui/targetInput';
+import { drawTargets } from './ui/targetOverlay';
 import { downloadTextFile } from './ui/downloadFile';
 import { TrackLog } from './track/trackLog';
 import { LiveErrorMeter } from './track/liveError';
@@ -140,8 +143,33 @@ const boxInput = new PatternBoxInput(canvas, patternBox, () => videoCanvas.mirro
 boxInput.onChange = () => {
   videoCanvas.draw(); // a paused frame is not redrawn by the frame loop
 };
-boxToggle.addEventListener('change', () => {
+// The targets (SPEC 3.3) are derived from the box. One editor owns the pointer at a time: the box
+// while "Pattern box" is on, otherwise the targets.
+const targets = new TargetEditor(() => patternBox.box);
+const targetsToggle = byId('targets-toggle', HTMLInputElement);
+const radiusSlider = byId('radius-slider', HTMLInputElement);
+const targetInput = new TargetInput(canvas, targets, () => videoCanvas.mirrored);
+targetInput.onChange = () => {
+  videoCanvas.draw();
+};
+function updateEditing(): void {
   boxInput.setEnabled(boxToggle.checked);
+  targetInput.setEnabled(targetsToggle.checked && !boxToggle.checked);
+}
+boxToggle.addEventListener('change', updateEditing);
+targetsToggle.addEventListener('change', () => {
+  updateEditing();
+  videoCanvas.draw();
+});
+radiusSlider.min = String(minRadiusFrac * 100);
+radiusSlider.max = String(maxRadiusFrac * 100);
+radiusSlider.addEventListener('input', () => {
+  targets.setRadiusFrac(Number(radiusSlider.value) / 100);
+  videoCanvas.draw();
+});
+byId('targets-reset-button', HTMLButtonElement).addEventListener('click', () => {
+  targets.reset();
+  videoCanvas.draw();
 });
 byId('box-clear-button', HTMLButtonElement).addEventListener('click', () => {
   patternBox.clear();
@@ -151,6 +179,11 @@ videoCanvas.addOverlay((ctx, view) => {
   patternBox.setFrame(view.widthPx, view.heightPx);
   const box = patternBox.displayBox;
   if (boxToggle.checked && box !== null) drawPatternBox(ctx, view, box, true);
+  targets.setFrame(view.widthPx, view.heightPx);
+  const pair = targets.circles;
+  if (targetsToggle.checked && pair !== null) {
+    drawTargets(ctx, view, pair, !boxToggle.checked);
+  }
 });
 detection.onResult = () => {
   const tSec = detection.latestMediaTimeSec;

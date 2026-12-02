@@ -1,0 +1,183 @@
+/**
+ * The two symmetrical targets (SPEC 3.3). Pure: no DOM, no clock; unmirrored video pixels.
+ *
+ * One `Target` is stored, relative to the pattern box so it follows the box when that is moved,
+ * resized or rescaled to another frame size; the second circle is always derived by mirroring about
+ * the box's vertical center line (CLAUDE.md: targets are always symmetrical). The stored target is
+ * the right-hand one: `xFrac` is its distance from the center line in half box widths, `yFrac` its
+ * height below the box top in box heights (negative is above the box), `radiusFrac` its radius in
+ * box widths (SPEC 5.2's difficulty presets are fractions of the box width).
+ */
+import { centerXPx, type PatternBox } from './patternBox';
+
+export interface Target {
+  xFrac: number;
+  yFrac: number;
+  radiusFrac: number;
+}
+
+export interface Circle {
+  xPx: number;
+  yPx: number;
+  radiusPx: number;
+}
+
+export interface TargetPair {
+  left: Circle;
+  right: Circle;
+}
+
+/** Radius range of the slider, in box widths. */
+export const minRadiusFrac = 0.02;
+export const maxRadiusFrac = 0.25;
+export const defaultRadiusFrac = 0.1;
+
+const clamp = (v: number, lo: number, hi: number): number => Math.min(Math.max(v, lo), hi);
+
+/** The default: both circles in the top corners of the box, touching its top and side edges. */
+export function defaultTarget(box: PatternBox, radiusFrac = defaultRadiusFrac): Target {
+  const widthPx = box.x2 - box.x1;
+  const heightPx = box.y2 - box.y1;
+  const radiusPx = radiusFrac * widthPx;
+  return {
+    xFrac: Math.max(0, 1 - radiusPx / (widthPx / 2)),
+    yFrac: radiusPx / heightPx,
+    radiusFrac,
+  };
+}
+
+/** The target's circle on the right of the center line, and its mirror image on the left. */
+export function targetCircles(box: PatternBox, target: Target): TargetPair {
+  const widthPx = box.x2 - box.x1;
+  const heightPx = box.y2 - box.y1;
+  const cx = centerXPx(box);
+  const dxPx = target.xFrac * (widthPx / 2);
+  const yPx = box.y1 + target.yFrac * heightPx;
+  const radiusPx = target.radiusFrac * widthPx;
+  return {
+    left: { xPx: cx - dxPx, yPx, radiusPx },
+    right: { xPx: cx + dxPx, yPx, radiusPx },
+  };
+}
+
+/** Whether (x, y) is inside the circle, or within `tolPx` of its edge. */
+export function insideCircle(c: Circle, x: number, y: number, tolPx = 0): boolean {
+  return Math.hypot(x - c.xPx, y - c.yPx) <= c.radiusPx + tolPx;
+}
+
+type Drag = { grabDx: number; grabDy: number; start: Target };
+
+/**
+ * Holds the target and edits it with the pointer: drag either circle and both move, symmetrically
+ * about the center line (dragging one across the line just swaps which side is which). The circle
+ * centers stay inside the frame.
+ */
+export class TargetEditor {
+  private targetValue: Target | null = null;
+  private drag: Drag | null = null;
+  private frameWidthPx = 0;
+  private frameHeightPx = 0;
+
+  /** `getBox` is the pattern box now, or null while there is none. */
+  constructor(private readonly getBox: () => PatternBox | null) {}
+
+  /** The target, made on first use from the default (needs a box); null while there is no box. */
+  get target(): Target | null {
+    if (this.targetValue === null) {
+      const box = this.getBox();
+      if (box === null) return null;
+      this.targetValue = defaultTarget(box);
+    }
+    return this.targetValue;
+  }
+
+  /** Both circles now, or null while there is no box. */
+  get circles(): TargetPair | null {
+    const box = this.getBox();
+    const target = this.target;
+    return box === null || target === null ? null : targetCircles(box, target);
+  }
+
+  get dragging(): boolean {
+    return this.drag !== null;
+  }
+
+  setFrame(widthPx: number, heightPx: number): void {
+    if (!(widthPx > 0) || !(heightPx > 0)) return;
+    if (widthPx === this.frameWidthPx && heightPx === this.frameHeightPx) return;
+    this.drag = null; // the coordinates the drag was in are gone (the box scales on its own)
+    this.frameWidthPx = widthPx;
+    this.frameHeightPx = heightPx;
+  }
+
+  /** Which circle (if any) a pointer at (x, y) is over; the right one when both are in reach. */
+  hover(x: number, y: number, tolPx: number): 'left' | 'right' | null {
+    const pair = this.circles;
+    if (pair === null) return null;
+    const dRight = Math.hypot(x - pair.right.xPx, y - pair.right.yPx);
+    const dLeft = Math.hypot(x - pair.left.xPx, y - pair.left.yPx);
+    const reach = pair.right.radiusPx + tolPx;
+    if (dRight > reach && dLeft > reach) return null;
+    return dRight <= dLeft ? 'right' : 'left';
+  }
+
+  /** Grabs the circle under the pointer, keeping the offset from its center so it does not jump. */
+  pointerDown(x: number, y: number, tolPx: number): void {
+    const side = this.hover(x, y, tolPx);
+    const pair = this.circles;
+    const start = this.target;
+    if (side === null || pair === null || start === null) return;
+    const c = pair[side];
+    this.drag = { grabDx: x - c.xPx, grabDy: y - c.yPx, start };
+  }
+
+  pointerMove(x: number, y: number): void {
+    const drag = this.drag;
+    const box = this.getBox();
+    if (drag === null || box === null) return;
+    const widthPx = box.x2 - box.x1;
+    const heightPx = box.y2 - box.y1;
+    const cx = centerXPx(box);
+    const radiusPx = drag.start.radiusFrac * widthPx;
+    // Where the grabbed circle's center is now, as its distance from the center line (the other
+    // circle is its mirror, so crossing the line just swaps the sides) and its height. The
+    // circles may not leave the frame.
+    const dxPx = Math.min(Math.abs(x - drag.grabDx - cx), cx, Math.max(0, this.frameWidthPx - cx));
+    const yPx = clamp(y - drag.grabDy, 0, this.frameHeightPx);
+    this.targetValue = {
+      xFrac: dxPx / (widthPx / 2),
+      yFrac: (yPx - box.y1) / heightPx,
+      radiusFrac: radiusPx / widthPx,
+    };
+  }
+
+  /** Ends the drag. Returns true if the target moved. */
+  pointerUp(): boolean {
+    const drag = this.drag;
+    this.drag = null;
+    if (drag === null) return false;
+    const t = this.targetValue;
+    return t === null || t.xFrac !== drag.start.xFrac || t.yFrac !== drag.start.yFrac;
+  }
+
+  /** Abandons the drag: the target goes back to where it started. */
+  cancel(): void {
+    if (this.drag !== null) this.targetValue = this.drag.start;
+    this.drag = null;
+  }
+
+  /** Sets the radius (box widths), kept in the slider's range. */
+  setRadiusFrac(radiusFrac: number): void {
+    const t = this.target;
+    if (t === null || !Number.isFinite(radiusFrac)) return;
+    this.targetValue = { ...t, radiusFrac: clamp(radiusFrac, minRadiusFrac, maxRadiusFrac) };
+  }
+
+  /** Puts the target back in the top corners of the box, keeping the radius. */
+  reset(): void {
+    const box = this.getBox();
+    if (box === null) return;
+    this.targetValue = defaultTarget(box, this.targetValue?.radiusFrac ?? defaultRadiusFrac);
+    this.drag = null;
+  }
+}

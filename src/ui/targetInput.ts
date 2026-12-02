@@ -1,0 +1,34 @@
+import type { TargetEditor } from '../game/targets';
+import { CanvasDragInput, type DragEditor } from './canvasDragInput';
+
+function targetDragEditor(editor: TargetEditor): DragEditor {
+  return {
+    setFrame: (w, h) => {
+      editor.setFrame(w, h);
+    },
+    get dragging() {
+      return editor.dragging;
+    },
+    cursorAt: (x, y, tolPx) => (editor.hover(x, y, tolPx) === null ? 'default' : 'grab'),
+    idleCursor: 'default',
+    pointerDown: (x, y, tolPx) => {
+      editor.pointerDown(x, y, tolPx);
+    },
+    pointerMove: (x, y) => {
+      editor.pointerMove(x, y);
+    },
+    pointerUp: () => {
+      editor.pointerUp();
+    },
+    cancel: () => {
+      editor.cancel();
+    },
+  };
+}
+
+/** Pointer input for the targets on the video canvas: drag either circle to move both. */
+export class TargetInput extends CanvasDragInput {
+  constructor(canvas: HTMLCanvasElement, editor: TargetEditor, isMirrored: () => boolean) {
+    super(canvas, targetDragEditor(editor), isMirrored);
+  }
+}
