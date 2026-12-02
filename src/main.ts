@@ -116,7 +116,10 @@ scheduler.onFrame((frame) => {
   const heightPx = activeSource?.video.videoHeight ?? 0;
   if (heightPx > 0 && heightPx !== trackerHeightPx) {
     trackerHeightPx = heightPx; // pixel gates and gravity scale with the frame
-    tracker = new TrackManager(trackerOptionsForFrame(heightPx));
+    tracker = new TrackManager({
+      ...trackerOptionsForFrame(heightPx),
+      firstId: tracker.nextTrackId,
+    });
   }
   tracker.advance(frame.mediaTimeSec);
   if (activeSource !== null) {

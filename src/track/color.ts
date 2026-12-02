@@ -93,15 +93,39 @@ export class ColorLearner {
   private sat = 0;
   private val = 0;
   private count = 0;
+  private pixelTotal = 0;
+  private rejectedInARow = 0;
 
-  /** `rate` is the weight of a new sample once the average has settled. Default 0.1. */
-  constructor(private readonly rate = 0.1) {}
+  /**
+   * `rate` is the weight of a new sample once the average has settled (default 0.1). A sample
+   * whose hue is more than `maxHueJumpDeg` (default 60) from the average, once there are 5, is an
+   * outlier (a neighbor ball in the box, a false box) and is skipped; if `restartAfter` (15)
+   * samples in a row are outliers the average was wrong, and it starts over.
+   */
+  constructor(
+    private readonly rate = 0.1,
+    private readonly maxHueJumpDeg = 60,
+    private readonly restartAfter = 15,
+  ) {}
 
+  /** How many samples were accepted. */
   get samples(): number {
     return this.count;
   }
 
-  add(sample: ColorSample): void {
+  /** Adds a sample; false if it was skipped as an outlier. */
+  add(sample: ColorSample): boolean {
+    const current = this.signature;
+    if (
+      current !== null &&
+      this.count >= 5 &&
+      hueDistanceDeg(sample.hueDeg, current.hueDeg) > this.maxHueJumpDeg
+    ) {
+      if (++this.rejectedInARow < this.restartAfter) return false;
+      this.cos = this.sin = this.sat = this.val = 0;
+      this.count = this.pixelTotal = 0;
+    }
+    this.rejectedInARow = 0;
     const w = Math.max(1 / (this.count + 1), this.rate);
     const rad = (sample.hueDeg * Math.PI) / 180;
     this.cos += w * (Math.cos(rad) - this.cos);
@@ -109,14 +133,16 @@ export class ColorLearner {
     this.sat += w * (sample.saturation - this.sat);
     this.val += w * (sample.value - this.val);
     this.count++;
+    this.pixelTotal += sample.pixels;
+    return true;
   }
 
-  /** The learned color, or null before the first sample. */
+  /** The learned color (`pixels` is the total over the accepted samples), or null before any. */
   get signature(): ColorSample | null {
     if (this.count === 0) return null;
     let hueDeg = (Math.atan2(this.sin, this.cos) * 180) / Math.PI;
     if (hueDeg < 0) hueDeg += 360;
-    return { hueDeg, saturation: this.sat, value: this.val, pixels: this.count };
+    return { hueDeg, saturation: this.sat, value: this.val, pixels: this.pixelTotal };
   }
 }
 

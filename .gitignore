@@ -26,3 +26,6 @@ public/models/*.onnx
 # Machine-specific Claude notes (local paths)
 CLAUDE.local.md
 .pytest_cache/
+
+# Screenshots of the app (they show the camera feed): never commit
+Screenshot*.png

@@ -76,10 +76,10 @@ describe('ColorLearner', () => {
   it('forgets slowly: late samples move the hue, but only a little each', () => {
     const learner = new ColorLearner(0.1);
     for (let i = 0; i < 50; i++) learner.add({ hueDeg: 0, saturation: 1, value: 1, pixels: 50 });
-    learner.add({ hueDeg: 120, saturation: 1, value: 1, pixels: 50 });
+    learner.add({ hueDeg: 50, saturation: 1, value: 1, pixels: 50 });
     const hue = learner.signature?.hueDeg ?? -999;
-    expect(hue).toBeGreaterThan(5);
-    expect(hue).toBeLessThan(30);
+    expect(hue).toBeGreaterThan(2);
+    expect(hue).toBeLessThan(20);
   });
 });
 
@@ -93,5 +93,34 @@ describe('hueDistanceDeg / hsvToCss', () => {
   it('writes a CSS color', () => {
     expect(hsvToCss({ hueDeg: 0, saturation: 1, value: 1 })).toBe('hsl(0 100% 50%)');
     expect(hsvToCss({ hueDeg: 120, saturation: 0, value: 1 })).toBe('hsl(120 0% 100%)');
+  });
+});
+
+describe('ColorLearner: outliers', () => {
+  const sample = (hueDeg: number) => ({ hueDeg, saturation: 0.8, value: 0.9, pixels: 40 });
+
+  it('skips a sample far from the average once it has settled, and sums the pixels', () => {
+    const learner = new ColorLearner();
+    for (let i = 0; i < 6; i++) expect(learner.add(sample(10))).toBe(true);
+    expect(learner.add(sample(200))).toBe(false); // a neighbor ball in the box
+    expect(learner.samples).toBe(6);
+    expect(learner.signature?.pixels).toBe(240);
+    expect(hueDistanceDeg(learner.signature?.hueDeg ?? -999, 10)).toBeLessThan(1);
+  });
+
+  it('starts over when the new color keeps coming (the first average was wrong)', () => {
+    const learner = new ColorLearner();
+    for (let i = 0; i < 6; i++) learner.add(sample(10));
+    for (let i = 0; i < 14; i++) expect(learner.add(sample(200))).toBe(false);
+    expect(learner.add(sample(200))).toBe(true);
+    expect(hueDistanceDeg(learner.signature?.hueDeg ?? -999, 200)).toBeLessThan(1);
+    expect(learner.samples).toBe(1);
+  });
+});
+
+describe('sampleBoxColor: white core', () => {
+  it('does not count the white core, only the colored glow', () => {
+    const s = sampleBoxColor(ball([255, 40, 40]), 40, 40, { x1: 19, y1: 19, x2: 21, y2: 21 });
+    expect(s).toBeNull(); // the 2×2 box at the center holds only the white core (radius 3)
   });
 });

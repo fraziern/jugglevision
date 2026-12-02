@@ -42,6 +42,12 @@ export interface TrackManagerOptions {
   maxCoastSec?: number;
   /** Fastest plausible ball, for the gate of a held ball. Default 2200 px/s (720 px high frame). */
   maxSpeedPxPerS?: number;
+  /** How fast the reach of a dormant track grows while it is unseen. Default 900 px/s (720 px high frame). */
+  reachSpeedPxPerS?: number;
+  /** Uncertainty of the velocity guessed when a filter restarts. Default 400 px/s (720 px high frame). */
+  restartVelocitySigmaPxPerS?: number;
+  /** The first ID to hand out, to keep counting up across a new manager. Default 1. */
+  firstId?: number;
   /** Farthest a lost track may re-attach to a detection from where it was last seen. Default 6 × dormantGatePx. */
   maxReachPx?: number;
   /** A track whose detections stay within this radius for `holdWindowSec` is held. Default 5 px. */
@@ -128,6 +134,9 @@ export class TrackManager {
   private readonly dormantTimeoutSec: number;
   private readonly maxCoastSec: number;
   private readonly maxSpeedPxPerS: number;
+  private readonly reachSpeedPxPerS: number;
+  private readonly restartVelocitySigmaPxPerS: number;
+  private nextId: number;
   private readonly maxReachPx: number;
   private readonly trailSec: number;
   private readonly holdRadiusPx: number;
@@ -135,7 +144,6 @@ export class TrackManager {
   private readonly resetRadiusPx: number;
   private readonly filterOptions: GravityKalmanOptions;
   private tracks_: InternalTrack[] = [];
-  private nextId = 1;
   private nowSec = Number.NEGATIVE_INFINITY;
 
   constructor(opts: TrackManagerOptions = {}) {
@@ -150,6 +158,9 @@ export class TrackManager {
     this.dormantTimeoutSec = opts.dormantTimeoutSec ?? 5;
     this.maxCoastSec = opts.maxCoastSec ?? 0.5;
     this.maxSpeedPxPerS = opts.maxSpeedPxPerS ?? 2200;
+    this.reachSpeedPxPerS = opts.reachSpeedPxPerS ?? 900;
+    this.restartVelocitySigmaPxPerS = opts.restartVelocitySigmaPxPerS ?? 400;
+    this.nextId = opts.firstId ?? 1;
     this.maxReachPx = opts.maxReachPx ?? 6 * this.dormantGatePx;
     this.trailSec = opts.trailSec ?? 1;
     this.holdRadiusPx = opts.holdRadiusPx ?? 5;
@@ -170,6 +181,11 @@ export class TrackManager {
     ] as const) {
       if (!(value > 0) || !Number.isFinite(value)) throw new RangeError(`${name} must be positive`);
     }
+  }
+
+  /** The ID the next confirmed track gets. */
+  get nextTrackId(): number {
+    return this.nextId;
   }
 
   /** All tracks (tentative, active, dormant) by id. Builds new views: call once per frame. */
@@ -365,7 +381,7 @@ export class TrackManager {
   /** A dormant ball may have been thrown: its gate grows with the time unseen (capped). */
   private dormantGate(t: InternalTrack): number {
     const ageSec = Math.min(Math.max(0, this.nowSec - t.lastHitSec), 0.4);
-    return this.dormantGatePx + 900 * ageSec;
+    return this.dormantGatePx + this.reachSpeedPxPerS * ageSec;
   }
 
   /**
@@ -378,7 +394,13 @@ export class TrackManager {
     t.history = []; // snapshots from before the restart no longer describe this filter
     const dtSec = this.nowSec - lagSec - t.lastHitSec;
     if (dtSec > 0 && dtSec <= 0.15) {
-      t.kf.init(xPx, yPx, (xPx - t.lastXPx) / dtSec, (yPx - t.lastYPx) / dtSec, 400);
+      t.kf.init(
+        xPx,
+        yPx,
+        (xPx - t.lastXPx) / dtSec,
+        (yPx - t.lastYPx) / dtSec,
+        this.restartVelocitySigmaPxPerS,
+      );
     } else {
       t.kf.init(xPx, yPx);
     }
@@ -392,6 +414,8 @@ export class TrackManager {
   private updateAt(t: InternalTrack, xPx: number, yPx: number, lagSec: number): void {
     if (lagSec <= 0) {
       t.kf.update(xPx, yPx);
+      const last = t.history[t.history.length - 1];
+      if (last !== undefined) last.snap = t.kf.snapshot(); // a later late detection starts from here
       return;
     }
     const detSec = this.nowSec - lagSec;
@@ -519,6 +543,8 @@ export function trackerOptionsForFrame(heightPx: number): TrackManagerOptions {
   return {
     gatePx: 60 * s,
     maxSpeedPxPerS: 2200 * s,
+    reachSpeedPxPerS: 900 * s,
+    restartVelocitySigmaPxPerS: 400 * s,
     dormantGatePx: 80 * s,
     resetRadiusPx: 12 * s,
     holdRadiusPx: 5 * s,

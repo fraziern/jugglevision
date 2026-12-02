@@ -234,3 +234,30 @@ describe('GravityKalman: meanAt and updateDelayed', () => {
     }).toThrow(RangeError);
   });
 });
+
+describe('GravityKalman: snapshot and velocity sigma', () => {
+  it('restore goes back exactly to a snapshot, covariance included', () => {
+    const kf = new GravityKalman({ gPxPerS2 });
+    kf.init(100, 500, 200, -900);
+    kf.predict(0.02);
+    kf.update(104, 480);
+    const snap = kf.snapshot();
+    const state = kf.state;
+    const sigma = kf.positionSigmaPx;
+    kf.predict(0.1);
+    kf.update(0, 0);
+    kf.restore(snap);
+    expect(kf.state).toEqual(state);
+    expect(kf.positionSigmaPx).toEqual(sigma);
+  });
+
+  it('a larger initial velocity sigma means more position uncertainty after a step', () => {
+    const tight = new GravityKalman();
+    tight.init(0, 0, 100, 0, 20);
+    tight.predict(0.1);
+    const loose = new GravityKalman();
+    loose.init(0, 0, 100, 0, 600);
+    loose.predict(0.1);
+    expect(loose.positionSigmaPx.x).toBeGreaterThan(tight.positionSigmaPx.x);
+  });
+});

@@ -145,7 +145,11 @@ async function detect(msg: Extract<ToWorker, { type: 'detect' }>): Promise<FromW
     );
     // The pixels are already here: read each box's LED color (SPEC 2.4) without a second copy.
     for (const d of detections) {
-      const color = sampleBoxColor(rgba, size, size, sourceToInput(d.box, lb));
+      const inBox = sourceToInput(d.box, lb);
+      // A ball is a few percent of the input; skip big boxes (a person in the debug "all
+      // classes" mode): per-pixel color work on them would be wasted.
+      if (inBox.x2 - inBox.x1 > 0.2 * size || inBox.y2 - inBox.y1 > 0.2 * size) continue;
+      const color = sampleBoxColor(rgba, size, size, inBox);
       if (color !== null) d.color = color;
     }
     const t3 = performance.now();

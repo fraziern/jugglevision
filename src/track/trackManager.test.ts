@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { generateCascade, observe } from '../../test/synth/cascade';
 import type { Detection } from '../detect/types';
-import { TrackManager } from './trackManager';
+import { TrackManager, trackerOptionsForFrame } from './trackManager';
 
 const radiusPx = 10;
 
@@ -269,5 +269,88 @@ describe('TrackManager: results ahead of the clock', () => {
     expect(m.tracks).toHaveLength(1);
     expect(m.tracks[0]?.xPx).toBeGreaterThan(240);
     expect(m.tracks[0]?.status).not.toBe('tentative');
+  });
+});
+
+describe('TrackManager: late detections, colors, options', () => {
+  const g = 10800;
+
+  /** One ball on a parabola, 60 fps; its detection for frame i is reported `lag` frames late. */
+  function lateRun(lag: number): number[] {
+    const m = new TrackManager({ filter: { gPxPerS2: g } });
+    const truth = (i: number): { x: number; y: number } => {
+      const t = i / 60;
+      return { x: 300 + 600 * t, y: 900 - 2600 * t + 0.5 * g * t * t };
+    };
+    const errors: number[] = [];
+    for (let i = 0; i < 24; i++) {
+      m.advance(i / 60);
+      if (i >= lag) {
+        const p = truth(i - lag);
+        m.ingest((i - lag) / 60, [det(p.x, p.y)]);
+      }
+      const t = m.tracks[0];
+      if (i >= 14 && t !== undefined) {
+        const p = truth(i);
+        errors.push(Math.hypot(t.xPx - p.x, t.yPx - p.y));
+      }
+    }
+    return errors;
+  }
+
+  it('a detection that arrives 2 frames late still puts the track on the ball now', () => {
+    const errors = lateRun(2);
+    expect(errors.length).toBeGreaterThan(5);
+    expect(Math.max(...errors)).toBeLessThan(8);
+  });
+
+  it('is as good late as on time, give or take a little', () => {
+    const late = Math.max(...lateRun(3));
+    const onTime = Math.max(...lateRun(0));
+    expect(late).toBeLessThan(onTime + 8);
+  });
+
+  it('puts the color of the matched boxes on the track', () => {
+    const m = new TrackManager();
+    const color = { hueDeg: 200, saturation: 0.6, value: 0.9, pixels: 80 };
+    for (let i = 0; i < 4; i++) {
+      m.advance(i / 60);
+      m.ingest(i / 60, [{ ...det(100, 100), color }]);
+    }
+    const c = m.tracks[0]?.color;
+    expect(c?.hueDeg).toBeCloseTo(200, 3);
+    expect(c?.pixels).toBe(320);
+  });
+
+  it('a track without colored boxes has no color', () => {
+    const m = new TrackManager();
+    for (let i = 0; i < 4; i++) {
+      m.advance(i / 60);
+      m.ingest(i / 60, [det(100, 100)]);
+    }
+    expect(m.tracks[0]?.color).toBeNull();
+  });
+
+  it('keeps counting IDs from firstId, and says which comes next', () => {
+    const m = new TrackManager({ firstId: 7 });
+    for (let i = 0; i < 3; i++) {
+      m.advance(i / 60);
+      m.ingest(i / 60, [det(100, 100)]);
+    }
+    expect(m.tracks[0]?.id).toBe(7);
+    expect(m.nextTrackId).toBe(8);
+  });
+
+  it('trackerOptionsForFrame scales pixel options with the frame height', () => {
+    const hd = trackerOptionsForFrame(720);
+    const full = trackerOptionsForFrame(1080);
+    expect(full.gatePx).toBeCloseTo(1.5 * (hd.gatePx ?? 0), 9);
+    expect(full.reachSpeedPxPerS).toBeCloseTo(1.5 * (hd.reachSpeedPxPerS ?? 0), 9);
+    expect(full.restartVelocitySigmaPxPerS).toBeCloseTo(
+      1.5 * (hd.restartVelocitySigmaPxPerS ?? 0),
+      9,
+    );
+    expect(full.filter?.gPxPerS2).toBe(10800);
+    expect(() => trackerOptionsForFrame(0)).toThrow(RangeError);
   });
 });
