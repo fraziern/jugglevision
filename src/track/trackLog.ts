@@ -6,7 +6,7 @@
  * Records, in the order they happened:
  *  - `f` a frame: `t`, and each track `[id, x, y, vx, vy, status, coastSec]` after advancing;
  *  - `d` a detector result: `now` (the frame being shown when it arrived), `t` (the frame it is
- *    of), boxes `[x1, y1, x2, y2, score]`;
+ *    of), boxes `[x1, y1, x2, y2, score]` plus `hueDeg, saturation` when the box has a color;
  *  - `b` a color-search answer: `now`, `t`, `id`, and `x`, `y`, `px` (colored pixels), or null;
  *  - `e` a tracker decision (a restart, an ignored blob, a birth, a death): see `TrackEvent`;
  *  - `n` a note: a seek or jump, or the moment the log was saved.
@@ -81,19 +81,27 @@ export class TrackLog {
   detections(
     nowSec: number,
     tSec: number,
-    boxes: readonly { x1: number; y1: number; x2: number; y2: number; score: number }[],
+    boxes: readonly {
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      score: number;
+      hueDeg?: number;
+      saturation?: number;
+    }[],
   ): void {
     this.add({
       k: 'd',
       now: round(nowSec, 3),
       t: round(tSec, 3),
-      boxes: boxes.map((b) => [
-        round(b.x1),
-        round(b.y1),
-        round(b.x2),
-        round(b.y2),
-        round(b.score, 2),
-      ]),
+      boxes: boxes.map((b) => {
+        const box = [round(b.x1), round(b.y1), round(b.x2), round(b.y2), round(b.score, 2)];
+        // The box's LED color, when it has one: hue in degrees, saturation 0-1.
+        return b.hueDeg === undefined || b.saturation === undefined
+          ? box
+          : [...box, round(b.hueDeg), round(b.saturation, 2)];
+      }),
     });
   }
 

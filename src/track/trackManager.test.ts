@@ -610,7 +610,7 @@ describe('TrackManager: impossible speeds', () => {
     const id = m.tracks.find((t) => t.status === 'active')?.id;
     expect(id).toBeGreaterThan(0);
     // Steady 40 px per frame (2400 px/s): the filter converges on that speed. Right after each
-    // advance the speed is never above 1.5 times the limit, and it is the same track throughout.
+    // advance the speed is never above the limit, and it is the same track throughout.
     let worstAfterAdvance = 0;
     for (let i = 4; i < 30; i++) {
       m.advance(i / 60);
@@ -622,7 +622,7 @@ describe('TrackManager: impossible speeds', () => {
       expect(t?.id).toBe(id);
       m.ingest(i / 60, [det(100 + 40 * (i - 3), 300)]);
     }
-    expect(worstAfterAdvance).toBeLessThanOrEqual(1500 + 1e-6);
+    expect(worstAfterAdvance).toBeLessThanOrEqual(1000 + 1e-6);
   });
 });
 

@@ -17,7 +17,7 @@
  */
 import type { Detection } from '../detect/types';
 import { assign } from './hungarian';
-import { ColorLearner } from './color';
+import { ColorLearner, hueDistanceDeg } from './color';
 import type { RoiRegion } from './roiSearch';
 import type { ColorSample } from '../detect/types';
 import { GravityKalman, type GravityKalmanOptions, type KalmanSnapshot } from './gravityKalman';
@@ -63,6 +63,14 @@ export interface TrackManagerOptions {
    * ignored: it is another thing of the same color, not a ball that left its path. Default 2.5.
    */
   blobReachSizes?: number;
+  /**
+   * Color-aware association (SPEC 2.6). A detection whose color differs from the track's by more
+   * than `colorRejectHueDeg` (default 70°) is another ball and is not matched to it; between
+   * `colorFreeHueDeg` (25°) and that, the cost grows up to one gate. Only for tracks with at least
+   * 3 color samples and detections that have a color. Set `colorRejectHueDeg` to 180 to switch off.
+   */
+  colorFreeHueDeg?: number;
+  colorRejectHueDeg?: number;
   /** Called for each restart, ignored blob, birth and death, for the track log. */
   onEvent?: (event: TrackEvent) => void;
   /** Fastest plausible ball, for the gate of a held ball. Default 2200 px/s (720 px high frame). */
@@ -70,7 +78,7 @@ export interface TrackManagerOptions {
   /**
    * Fastest a ball can fly (a throw from the bottom of the frame to its top and a bit more is
    * about 5 frame heights per second). A restart does not guess a velocity beyond it (two
-   * measurements of different balls would make one up), and a track filtered beyond 1.5 times it
+   * measurements of different balls would make one up), and a track filtered beyond it
    * has its velocity forgotten. Default 4300 px/s (720 px high frame).
    */
   maxFlightSpeedPxPerS?: number;
@@ -234,6 +242,8 @@ export class TrackManager {
   private readonly maxCoastSec: number;
   private readonly coastTrailSec: number;
   private readonly blobReachSizes: number;
+  private readonly colorFreeHueDeg: number;
+  private readonly colorRejectHueDeg: number;
   private readonly onEvent: ((event: TrackEvent) => void) | undefined;
   private readonly maxSpeedPxPerS: number;
   private readonly reachSpeedPxPerS: number;
@@ -265,6 +275,8 @@ export class TrackManager {
     this.maxCoastSec = opts.maxCoastSec ?? 0.5;
     this.coastTrailSec = opts.coastTrailSec ?? 0.2;
     this.blobReachSizes = opts.blobReachSizes ?? 2.5;
+    this.colorFreeHueDeg = opts.colorFreeHueDeg ?? 25;
+    this.colorRejectHueDeg = opts.colorRejectHueDeg ?? 70;
     this.onEvent = opts.onEvent;
     this.maxSpeedPxPerS = opts.maxSpeedPxPerS ?? 2200;
     this.reachSpeedPxPerS = opts.reachSpeedPxPerS ?? 900;
@@ -329,7 +341,7 @@ export class TrackManager {
         // Faster than any ball can fly: the filter was fed two different balls, or a bad blob.
         // The position is probably still about right, the velocity is not: forget the velocity.
         const v = t.kf.state;
-        if (Math.hypot(v.vxPxPerS, v.vyPxPerS) > 1.5 * this.maxFlightSpeedPxPerS) {
+        if (Math.hypot(v.vxPxPerS, v.vyPxPerS) > this.maxFlightSpeedPxPerS) {
           t.kf.init(v.xPx, v.yPx);
           t.history = [{ tSec, snap: t.kf.snapshot(), meas: [] }];
           t.sinceRestart = 0;
@@ -468,6 +480,26 @@ export class TrackManager {
     }
   }
 
+  /**
+   * Extra association cost for a detection whose color differs from the track's: 0 within
+   * `colorFreeHueDeg`, rising linearly to `gatePx` at `colorRejectHueDeg`, and Infinity beyond.
+   * Colors that are not saturated enough to have a reliable hue (a white ball) cost nothing.
+   */
+  private colorCostPx(
+    track: ColorSample | null,
+    det: ColorSample | undefined,
+    gatePx: number,
+  ): number {
+    if (track === null || det === undefined) return 0;
+    if (track.saturation < 0.45 || det.saturation < 0.45) return 0;
+    const hueDeg = hueDistanceDeg(track.hueDeg, det.hueDeg);
+    if (hueDeg <= this.colorFreeHueDeg) return 0;
+    if (hueDeg >= this.colorRejectHueDeg) return Number.POSITIVE_INFINITY;
+    return (
+      (gatePx * (hueDeg - this.colorFreeHueDeg)) / (this.colorRejectHueDeg - this.colorFreeHueDeg)
+    );
+  }
+
   /** One detector round for the frame at `detTSec` (≤ the current time). */
   ingest(detTSec: number, detections: readonly Detection[]): void {
     if (!Number.isFinite(detTSec)) throw new RangeError('detTSec must be finite');
@@ -491,9 +523,11 @@ export class TrackManager {
           : t.held
             ? this.gatePx + this.maxSpeedPxPerS * sinceHitSec
             : this.gatePx;
+      const signature = t.color.samples >= 3 ? t.color.signature : null;
       return points.map((p) => {
         const dist = Math.hypot(p.xPx - at.xPx, p.yPx - at.yPx);
-        return dist <= gate ? dist : Infinity;
+        if (dist > gate) return Infinity;
+        return dist + this.colorCostPx(signature, p.d.color, gate);
       });
     });
     const matches = assign(cost);
@@ -732,7 +766,7 @@ export class TrackManager {
     // Pulled to a speed no ball can have: this is another ball (or a bad blob), not a
     // correction. Taking it would draw a straight line across the frame; leave it out.
     const v = t.kf.state;
-    if (Math.hypot(v.vxPxPerS, v.vyPxPerS) > this.maxFlightSpeedPxPerS * 1.5) {
+    if (Math.hypot(v.vxPxPerS, v.vyPxPerS) > this.maxFlightSpeedPxPerS) {
       base.meas.pop();
       if (newest) t.kf.restore(before);
       else this.replayFrom(t, k);

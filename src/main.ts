@@ -130,7 +130,13 @@ detection.onResult = () => {
     trackLog.detections(
       lastFrameSec,
       tSec,
-      detection.ballDetections.map((d) => ({ ...d.box, score: d.score })),
+      detection.ballDetections.map((d) => ({
+        ...d.box,
+        score: d.score,
+        ...(d.color === undefined
+          ? {}
+          : { hueDeg: d.color.hueDeg, saturation: d.color.saturation }),
+      })),
     );
     ringError.compare(
       tSec,
