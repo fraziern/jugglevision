@@ -1245,7 +1245,7 @@ export function trackerOptionsForFrame(heightPx: number): TrackManagerOptions {
     colorAssociation: false, // measured worse on G3 (SPEC 2.6)
     identityClasses: [0, 1, 2], // the ball-color model's red, green, blue; COCO's ball (32) is not one
     parkSec: 5,
-    classGate: true,
+    classGate: false, // measured live: helps G3, hurts A2 (SPEC 2.6)
     learnGravity: true,
     gravityFit: { maxRmsPx: 4 * s },
     filter: { gPxPerS2: 10 * heightPx, measurementSigmaPx: 2 * s, accelSigmaPxPerS2: 400 * s },
