@@ -482,16 +482,67 @@ describe('TrackManager: ROI blob updates', () => {
     expect(m.tracks).toHaveLength(0);
   });
 
-  it('drops a blob for a frame from before the track restarted', () => {
+  it('drops a blob for a frame older than any history the track has', () => {
     const m = new TrackManager({ filter: { gPxPerS2: 0 } });
     for (let i = 0; i < 12; i++) {
       m.advance(i / 60);
       m.ingest(i / 60, [det(100, 300)]); // at rest
     }
     const id = m.tracks[0]?.id ?? -1;
-    // The ball is found 40 px away in frame 2, long before now: nothing to replay from.
-    m.applyBlob(id, 140, 300, -1 / 60);
+    m.applyBlob(id, 140, 300, -1 / 60); // before the first frame it was advanced to
     expect(m.tracks[0]?.xPx).toBeCloseTo(100, 0);
+  });
+
+  /** A track at rest that a detection then restarts at 140 px, in frame 12. */
+  function restartedTrack(): { m: TrackManager; id: number } {
+    const m = new TrackManager({ filter: { gPxPerS2: 0 } });
+    for (let i = 0; i < 12; i++) {
+      m.advance(i / 60);
+      m.ingest(i / 60, [det(100, 300)]);
+    }
+    m.advance(12 / 60);
+    m.ingest(12 / 60, [det(140, 300)]); // 40 px off the model: a restart
+    return { m, id: m.tracks[0]?.id ?? -1 };
+  }
+
+  it('after a restart, a blob for a frame before it is dropped', () => {
+    const { m, id } = restartedTrack();
+    expect(m.tracks[0]?.xPx).toBeCloseTo(140, 0);
+    m.applyBlob(id, 100, 300, 11 / 60); // the old path: the restart cleared that history
+    expect(m.tracks[0]?.xPx).toBeCloseTo(140, 0);
+  });
+
+  it('after a restart, a blob for the restart frame itself still applies', () => {
+    const { m, id } = restartedTrack();
+    m.applyBlob(id, 146, 300, 12 / 60);
+    const x = m.tracks[0]?.xPx ?? 0;
+    expect(x).toBeGreaterThan(141);
+    expect(x).toBeLessThan(147);
+  });
+
+  it('a far blob older than the last measurement does not restart the track', () => {
+    const m = new TrackManager({ filter: { gPxPerS2: 0 } });
+    for (let i = 0; i < 13; i++) {
+      m.advance(i / 60);
+      m.ingest(i / 60, [det(100, 300)]); // at rest, last measured in frame 12
+    }
+    const id = m.tracks[0]?.id ?? -1;
+    m.applyBlob(id, 160, 300, 10 / 60); // 60 px off the path, older than frame 12
+    expect(m.tracks[0]?.xPx).toBeCloseTo(100, 0);
+  });
+
+  it('advancing twice to the same time does not break a later measurement', () => {
+    const m = new TrackManager({ filter: { gPxPerS2: 0 } });
+    for (let i = 0; i < 6; i++) {
+      m.advance(i / 60);
+      m.ingest(i / 60, [det(100, 300)]);
+    }
+    m.advance(5 / 60);
+    const id = m.tracks[0]?.id ?? -1;
+    m.applyBlob(id, 104, 300, 5 / 60);
+    const x = m.tracks[0]?.xPx ?? Number.NaN;
+    expect(Number.isFinite(x)).toBe(true);
+    expect(x).toBeGreaterThan(100);
   });
 
   it('a track that only gets blobs is not dropped as coasting', () => {

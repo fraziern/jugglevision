@@ -326,6 +326,11 @@ export class TrackManager {
     if (t.sinceRestart >= 3 && Math.hypot(xPx - at.xPx, yPx - at.yPx) > this.resetRadiusPx) {
       // The ball left the model's path (a throw, a catch): do not wait for a detection to say so.
       // Waiting for a second blob to confirm was tried and was worse: most far blobs are real.
+      // Not if something newer was measured since: the path already has that, and a restart
+      // here would clear it and put the track back at an older position.
+      if (tSec < t.lastMeasSec - 1e-9) return;
+      // (A restart clears the history, so blobs for the frames before it find no entry and are
+      // dropped: they are older than the restart anyway.)
       this.restartFilter(t, xPx, yPx, lagSec);
       t.recent = [];
       t.held = false;

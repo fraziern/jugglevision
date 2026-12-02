@@ -22,7 +22,7 @@ npm run build      # output: dist/
 
 Vite copies `public/` into `dist/`, so the exported models end up in `dist/models/` (~10 MB each). The Detector menu lists all four; which ones a deployment ships, possibly only the default chosen in step 1.4, is still to be decided. A missing model shows an error in the HUD only when selected. The fine-tuned ball model (`ball-416`, SPEC 4.4) is **not deployed yet**: it is trained on private footage, so it lives in `fixtures-private/models/` and only the dev server offers it (a build's Detector menu leaves it out and `dist/` has no copy). Publishing it is a separate decision; when it is made, it moves to `public/models/` like the others.
 
-ONNX Runtime Web is bundled into the detector worker, and its engine (`ort-wasm-simd-threaded.asyncify-<hash>.wasm`, ~29 MB, ~7 MB compressed) is emitted into `dist/assets/` and loaded from this site. It is never fetched from a CDN, so a deployment makes no third-party requests.
+ONNX Runtime Web is bundled into the detector worker, and its engine (`ort-wasm-simd-threaded.asyncify-<hash>.wasm`, ~29 MB, ~7 MB compressed) is emitted into `dist/assets/` and loaded from this site. It is never fetched from a CDN, so a deployment makes no third-party requests. A second, small worker (`roiWorker`, the per-frame color search, step 2.5) is bundled the same way as a same-origin module worker; it needs `OffscreenCanvas` (any current Chrome) and no extra headers or files.
 
 ## 2. Host `dist/`
 

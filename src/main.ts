@@ -148,6 +148,7 @@ scheduler.onFrame((frame) => {
   if (frame.discontinuity) {
     detection.clearResults();
     tracker.reset();
+    roiClient.cancel(); // its answer is about the old moment
     ringError.reset();
   }
   const heightPx = activeSource?.video.videoHeight ?? 0;

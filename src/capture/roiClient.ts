@@ -64,7 +64,12 @@ export class RoiClient {
         bitmap.close(); // cancelled while the bitmap was being made
         return;
       }
-      this.start().postMessage({ id, bitmap, mediaTimeSec, regions }, [bitmap]);
+      try {
+        this.start().postMessage({ id, bitmap, mediaTimeSec, regions }, [bitmap]);
+      } catch (err) {
+        bitmap.close(); // not transferred if posting failed
+        throw err;
+      }
     } catch (err) {
       console.warn('ROI search could not start', err);
       if (this.inFlight === id) this.inFlight = null;
@@ -94,7 +99,11 @@ export class RoiClient {
       else this.onResult(msg.mediaTimeSec, msg.results, msg.ms);
     });
     worker.addEventListener('error', (e) => {
+      // A worker that failed to load or crashed never answers: drop it, so the next search
+      // starts a new one instead of waiting forever.
       console.warn('ROI worker failed:', e.message);
+      worker.terminate();
+      if (this.worker === worker) this.worker = null;
       this.inFlight = null;
     });
     this.worker = worker;

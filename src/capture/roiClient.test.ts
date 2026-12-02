@@ -4,12 +4,19 @@ import { RoiClient, type FromRoiWorker, type RoiWorkerLike, type ToRoiWorker } f
 class FakeWorker implements RoiWorkerLike {
   sent: ToRoiWorker[] = [];
   private onMessage: ((e: MessageEvent<FromRoiWorker>) => void) | null = null;
+  private onError: ((e: ErrorEvent) => void) | null = null;
   terminated = false;
+  failPosts = false;
   postMessage(message: ToRoiWorker): void {
+    if (this.failPosts) throw new Error('DataCloneError');
     this.sent.push(message);
   }
   addEventListener(type: 'message' | 'error', listener: never): void {
     if (type === 'message') this.onMessage = listener;
+    else this.onError = listener;
+  }
+  crash(): void {
+    this.onError?.({ message: 'script failed' } as ErrorEvent);
   }
   terminate(): void {
     this.terminated = true;
@@ -100,6 +107,36 @@ describe('RoiClient', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     await client.search(video, 4, [region]);
     worker.reply({ type: 'error', id: worker.sent[0]?.id ?? -1, message: 'boom' });
+    expect(client.busy).toBe(false);
+  });
+
+  it('drops a crashed worker and starts a new one for the next search', async () => {
+    const closed: number[] = [];
+    let n = 0;
+    vi.stubGlobal('createImageBitmap', () => Promise.resolve({ close: () => closed.push(++n) }));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const workers: FakeWorker[] = [];
+    const client = new RoiClient(() => {
+      const w = new FakeWorker();
+      workers.push(w);
+      return w;
+    });
+    await client.search(video, 1, [region]);
+    expect(client.busy).toBe(true);
+    workers[0]?.crash();
+    expect(workers[0]?.terminated).toBe(true);
+    expect(client.busy).toBe(false);
+    await client.search(video, 2, [region]);
+    expect(workers).toHaveLength(2);
+    expect(workers[1]?.sent).toHaveLength(1);
+  });
+
+  it('closes the bitmap and is free again when posting to the worker throws', async () => {
+    const { client, worker, closed } = setup();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    worker.failPosts = true;
+    await client.search(video, 5, [region]);
+    expect(closed).toEqual([1]);
     expect(client.busy).toBe(false);
   });
 });
