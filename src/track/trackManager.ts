@@ -372,6 +372,16 @@ export class TrackManager {
     return this.gravityEstimator?.fitCount ?? 0;
   }
 
+  /**
+   * Forget the learned gravity (a new source: the camera and the distance are different). Not for
+   * a seek or a loop: the setup is the same.
+   */
+  resetGravity(): void {
+    this.gravityEstimator?.reset();
+    this.setGravity(this.filterOptions.gPxPerS2 ?? 2400);
+    for (const t of this.tracks_) t.flight = [];
+  }
+
   /** The ID the next confirmed track gets. */
   get nextTrackId(): number {
     return this.nextId;
@@ -762,6 +772,9 @@ export class TrackManager {
   ): void {
     t.history = []; // snapshots from before the restart no longer describe this filter
     const before = t.kf.state;
+    // A restart far from the path is probably another ball: its heights do not belong in the
+    // window the gravity is fitted on.
+    if (Math.hypot(xPx - before.xPx, yPx - before.yPx) > this.trailBreakPx) t.flight = [];
     const dtSec = this.nowSec - lagSec - t.lastMeasSec;
     const vxGuess = (xPx - t.lastMeasXPx) / dtSec;
     const vyGuess = (yPx - t.lastMeasYPx) / dtSec;
@@ -773,7 +786,7 @@ export class TrackManager {
       t.kf.init(xPx, yPx);
     }
     t.kf.predict(lagSec);
-    this.sampleFlight(t, this.nowSec - lagSec, yPx);
+    if (!t.held) this.sampleFlight(t, this.nowSec - lagSec, yPx);
     if (this.onEvent !== undefined) {
       const now = t.kf.state;
       this.onEvent({

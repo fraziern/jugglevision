@@ -862,6 +862,17 @@ describe('gravity estimate (SPEC 2.7)', () => {
     expect(Math.abs(m.gravityPxPerS2 / 3000 - 1)).toBeLessThan(0.02);
   });
 
+  it('keeps what it learned across a reset (a seek) but not across resetGravity (a new source)', () => {
+    const m = learn({ trueG: 2400, startG: 6000, learnGravity: true });
+    const learned = m.gravityPxPerS2;
+    expect(learned).not.toBe(6000);
+    m.reset();
+    expect(m.gravityPxPerS2).toBe(learned);
+    m.resetGravity();
+    expect(m.gravityPxPerS2).toBe(6000);
+    expect(m.gravityFitCount).toBe(0);
+  });
+
   it('leaves gravity alone when not asked to learn it', () => {
     const m = learn({ trueG: 2400, startG: 6000, learnGravity: false, seconds: 8 });
     expect(m.gravityPxPerS2).toBe(6000);
@@ -869,13 +880,13 @@ describe('gravity estimate (SPEC 2.7)', () => {
   });
 
   it('tracks better with the learned gravity than with a wrong fixed one', () => {
-    const err = (learnGravity: boolean): number => {
+    const err = (learnGravity: boolean, seed: number): number => {
       const cascade = generateCascade({ durationSec: 20, fps: 60, gPxPerS2: 2400 });
       const dets = observe(cascade.frames, {
         dropProb: 0.5,
         noiseSigmaPx: 2,
         everyFrames: 1,
-        seed: 3,
+        seed,
       });
       const m = new TrackManager({ filter: { gPxPerS2: 6000 }, learnGravity });
       let sum = 0;
@@ -897,6 +908,9 @@ describe('gravity estimate (SPEC 2.7)', () => {
       });
       return sum / Math.max(1, n);
     };
-    expect(err(true)).toBeLessThan(err(false));
+    // Over three noise draws, so a lucky one does not decide it.
+    const total = (learn: boolean): number =>
+      [3, 4, 5].reduce((s, seed) => s + err(learn, seed), 0);
+    expect(total(true)).toBeLessThan(total(false));
   });
 });

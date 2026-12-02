@@ -3,9 +3,9 @@
  * unmirrored video pixels, y down.
  *
  * A ball in free flight follows y(t) = y0 + v0 t + g t² / 2. `fitGravity` fits that parabola to
- * the measured heights of one flight (a stretch between two filter restarts) and returns g;
- * `GravityEstimator` keeps the most recent fits and answers with their median, so a flight
- * that was cut short or contaminated by another ball is outvoted.
+ * a window of measured heights of one track and returns g (a window that holds a throw, a catch
+ * or another ball is not one parabola and is refused); `GravityEstimator` keeps the most recent
+ * fits and answers with their median, so a bad window is outvoted.
  */
 
 export interface FlightSample {
@@ -124,12 +124,20 @@ export interface GravityEstimatorOptions {
   minFits?: number;
   /** A fit farther than this factor from the current value (either way) is thrown out. Default 3. */
   maxRatio?: number;
+  /** No fit farther than this factor from the starting value (either way) is believed. Default 5. */
+  maxStartRatio?: number;
+  /** This many fits in a row thrown out for being far from the estimate: it was wrong; start over. Default 20. */
+  reseedAfter?: number;
 }
 
 export class GravityEstimator {
   private readonly window: number;
   private readonly minFits: number;
   private readonly maxRatio: number;
+  private readonly maxStartRatio: number;
+  private readonly reseedAfter: number;
+  private readonly start: number;
+  private rejectedInARow = 0;
   private fits: number[] = [];
   private accepted = 0;
   private current: number;
@@ -140,13 +148,18 @@ export class GravityEstimator {
       throw new RangeError('startPxPerS2 must be positive');
     }
     this.current = startPxPerS2;
+    this.start = startPxPerS2;
     this.window = opts.window ?? 40;
     this.minFits = opts.minFits ?? 8;
     this.maxRatio = opts.maxRatio ?? 3;
+    this.maxStartRatio = opts.maxStartRatio ?? 5;
+    this.reseedAfter = opts.reseedAfter ?? 20;
     if (!Number.isInteger(this.window) || this.window < 1) {
       throw new RangeError('window must be a positive integer');
     }
-    if (!(this.maxRatio > 1)) throw new RangeError('maxRatio must be above 1');
+    if (!(this.maxRatio > 1) || !(this.maxStartRatio > 1)) {
+      throw new RangeError('maxRatio and maxStartRatio must be above 1');
+    }
   }
 
   /** The estimate (the starting value until there are enough fits). */
@@ -164,14 +177,30 @@ export class GravityEstimator {
     return this.accepted;
   }
 
-  /** Adds one flight's fit. Returns false if it was thrown out as implausible. */
+  /** Back to the starting value with no fits (a new source: its camera and its distance differ). */
+  reset(): void {
+    this.fits = [];
+    this.rejectedInARow = 0;
+    this.accepted = 0;
+    this.current = this.start;
+  }
+
+  /** Adds one fit. Returns false if it was thrown out as implausible. */
   add(gPxPerS2: number): boolean {
     if (!(gPxPerS2 > 0) || !Number.isFinite(gPxPerS2)) return false;
-    // Until there is a median the starting value is a rough guess: don't hold the fits to it.
+    // The starting value is a rough guess, but not off by more than a few times.
+    const startRatio = gPxPerS2 / this.start;
+    if (startRatio > this.maxStartRatio || startRatio < 1 / this.maxStartRatio) return false;
+    // Once there is a median, hold the fits to it, unless they keep disagreeing: then it is the
+    // median that was wrong (poisoned by the first fits), so start over.
     if (this.fits.length >= this.minFits) {
       const ratio = gPxPerS2 / this.current;
-      if (ratio > this.maxRatio || ratio < 1 / this.maxRatio) return false;
+      if (ratio > this.maxRatio || ratio < 1 / this.maxRatio) {
+        if (++this.rejectedInARow < this.reseedAfter) return false;
+        this.fits = [];
+      }
     }
+    this.rejectedInARow = 0;
     this.fits.push(gPxPerS2);
     if (this.fits.length > this.window) this.fits.shift();
     this.accepted++;

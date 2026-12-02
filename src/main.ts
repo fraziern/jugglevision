@@ -327,6 +327,7 @@ function deactivate(): void {
   ringError.reset();
   detection.clearResults();
   tracker.reset();
+  tracker.resetGravity(); // another source, another camera setup
   hud.clear();
 }
 

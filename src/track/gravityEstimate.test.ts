@@ -86,11 +86,37 @@ describe('GravityEstimator', () => {
   });
 
   it('forgets old fits past the window, so it follows a change', () => {
-    const e = new GravityEstimator(2400, { minFits: 3, window: 9, maxRatio: 3 });
+    const e = new GravityEstimator(10_000, { minFits: 3, window: 9, maxRatio: 3 });
     for (let i = 0; i < 9; i++) e.add(10_000);
     for (let i = 0; i < 9; i++) e.add(14_000);
     expect(e.gPxPerS2).toBe(14_000);
     expect(e.fitCount).toBe(9);
+  });
+
+  it('recovers when the first fits were wrong', () => {
+    const e = new GravityEstimator(10_000, { minFits: 5, reseedAfter: 10 });
+    for (let i = 0; i < 5; i++) e.add(3500); // startup noise: a poisoned median
+    expect(e.gPxPerS2).toBe(3500);
+    for (let i = 0; i < 9; i++) expect(e.add(11_000)).toBe(false); // outvoted at first
+    e.add(11_000); // the tenth in a row: the median was the wrong one
+    for (let i = 0; i < 6; i++) e.add(11_000);
+    expect(e.gPxPerS2).toBe(11_000);
+  });
+
+  it('does not believe a fit far from the starting value', () => {
+    const e = new GravityEstimator(10_000, { maxStartRatio: 5 });
+    expect(e.add(1900)).toBe(false);
+    expect(e.add(51_000)).toBe(false);
+    expect(e.add(2100)).toBe(true);
+  });
+
+  it('goes back to the starting value on reset', () => {
+    const e = new GravityEstimator(10_000, { minFits: 3 });
+    for (let i = 0; i < 5; i++) e.add(6000);
+    expect(e.gPxPerS2).toBe(6000);
+    e.reset();
+    expect(e.gPxPerS2).toBe(10_000);
+    expect(e.fitCount).toBe(0);
   });
 
   it('validates its arguments', () => {
