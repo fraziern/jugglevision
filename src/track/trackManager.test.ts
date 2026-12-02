@@ -803,6 +803,20 @@ describe('color-aware association', () => {
     expect(hits()).toBe(before + 1);
   });
 
+  it('ignores hue altogether when colorAssociation is off (the app default)', () => {
+    const m = new TrackManager({ filter: { gPxPerS2: 0 }, colorAssociation: false });
+    for (let i = 0; i < 8; i++) {
+      m.advance(i / 60);
+      m.ingest(i / 60, [colored(100, 0)]);
+    }
+    const id = m.tracks[0]?.id ?? -1;
+    const before = m.tracks.find((t) => t.id === id)?.hits ?? -1;
+    m.advance(8 / 60);
+    m.ingest(8 / 60, [colored(110, 120)]); // the other color, 10 px away
+    expect(m.tracks.find((t) => t.id === id)?.hits).toBe(before + 1);
+    expect(trackerOptionsForFrame(1080).colorAssociation).toBe(false);
+  });
+
   it('does not judge a white ball (too little saturation) by hue', () => {
     const { m, hits } = learned(0, 0.2);
     const before = hits();

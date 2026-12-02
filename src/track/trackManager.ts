@@ -77,6 +77,13 @@ export interface TrackManagerOptions {
    * 3 color samples and detections that have a color. Set `colorRejectHueDeg` to 180 to switch off.
    */
   colorFreeHueDeg?: number;
+  /**
+   * Use the hue term at all (association and re-attaching a lost track). Default true for the
+   * class; `trackerOptionsForFrame` turns it off: the hue of a box is unreliable on some clips
+   * (all of G3 reads about 149°), and with it on G3 kept one ID per color for 52-70% of the clip
+   * against 85-87% with it off (SPEC 2.6).
+   */
+  colorAssociation?: boolean;
   colorRejectHueDeg?: number;
   /** Called for each restart, ignored blob, birth and death, for the track log. */
   onEvent?: (event: TrackEvent) => void;
@@ -275,6 +282,7 @@ export class TrackManager {
   private readonly coastTrailSec: number;
   private readonly blobReachSizes: number;
   private readonly colorFreeHueDeg: number;
+  private readonly colorAssociation: boolean;
   private readonly colorRejectHueDeg: number;
   private readonly onEvent: ((event: TrackEvent) => void) | undefined;
   private readonly maxSpeedPxPerS: number;
@@ -315,6 +323,7 @@ export class TrackManager {
     this.coastTrailSec = opts.coastTrailSec ?? 0.2;
     this.blobReachSizes = opts.blobReachSizes ?? 2.5;
     this.colorFreeHueDeg = opts.colorFreeHueDeg ?? 25;
+    this.colorAssociation = opts.colorAssociation ?? true;
     this.colorRejectHueDeg = opts.colorRejectHueDeg ?? 70;
     this.onEvent = opts.onEvent;
     this.maxSpeedPxPerS = opts.maxSpeedPxPerS ?? 2200;
@@ -569,7 +578,7 @@ export class TrackManager {
     det: ColorSample | undefined,
     gatePx: number,
   ): number {
-    if (track === null || det === undefined) return 0;
+    if (!this.colorAssociation || track === null || det === undefined) return 0;
     if (track.saturation < 0.45 || det.saturation < 0.45) return 0;
     const hueDeg = hueDistanceDeg(track.hueDeg, det.hueDeg);
     if (hueDeg <= this.colorFreeHueDeg) return 0;
@@ -1067,6 +1076,7 @@ export function trackerOptionsForFrame(heightPx: number): TrackManagerOptions {
     holdRadiusPx: 5 * s,
     heldSpeedPxPerS: 150 * s,
     minBirthScore: 0.7,
+    colorAssociation: false, // measured worse on G3 (SPEC 2.6)
     learnGravity: true,
     gravityFit: { maxRmsPx: 4 * s },
     filter: { gPxPerS2: 10 * heightPx, measurementSigmaPx: 2 * s, accelSigmaPxPerS2: 400 * s },
