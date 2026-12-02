@@ -1,0 +1,71 @@
+import {
+  fadeAlpha,
+  flashSec,
+  missMarkerSec,
+  popupSec,
+  type ActiveFeedback,
+} from '../game/feedback';
+import type { OverlayView } from './videoCanvas';
+
+/**
+ * Draws the feedback for scored peaks: a hit flashes its target and floats the score up from it; a
+ * miss leaves a fading marker where the peak really was. A VideoCanvas overlay in unmirrored video
+ * pixels; the score undoes the mirror so it stays readable.
+ */
+export function drawFeedback(
+  ctx: CanvasRenderingContext2D,
+  view: OverlayView,
+  active: readonly ActiveFeedback[],
+): void {
+  const lineWidth = Math.max(2, view.heightPx / 240);
+  const fontPx = Math.max(18, view.heightPx / 28);
+  ctx.lineWidth = lineWidth;
+  ctx.font = `bold ${String(fontPx)}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const { entry, ageSec } of active) {
+    if (entry.hit) {
+      const flash = fadeAlpha(ageSec, flashSec);
+      if (flash > 0) {
+        ctx.globalAlpha = flash * 0.55;
+        ctx.fillStyle = '#6f6';
+        ctx.beginPath();
+        ctx.arc(entry.targetXPx, entry.targetYPx, entry.radiusPx, 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.globalAlpha = flash;
+        ctx.strokeStyle = '#fff';
+        ctx.stroke();
+      }
+      const popup = fadeAlpha(ageSec, popupSec);
+      if (popup > 0) {
+        // Rises by a target radius over its life.
+        const yPx = entry.targetYPx - entry.radiusPx * (ageSec / popupSec);
+        ctx.save();
+        ctx.translate(entry.targetXPx, yPx);
+        if (view.mirrored) ctx.scale(-1, 1);
+        ctx.globalAlpha = popup;
+        ctx.fillStyle = '#fff';
+        ctx.strokeStyle = 'rgb(0 0 0 / 70%)';
+        ctx.lineWidth = lineWidth * 1.5;
+        ctx.strokeText(String(entry.score), 0, 0);
+        ctx.fillText(String(entry.score), 0, 0);
+        ctx.restore();
+      }
+    } else {
+      const marker = fadeAlpha(ageSec, missMarkerSec);
+      if (marker > 0) {
+        // A cross at the real peak: subtle, so a miss does not distract.
+        const r = Math.max(6, view.heightPx / 90);
+        ctx.globalAlpha = marker * 0.8;
+        ctx.strokeStyle = '#f77';
+        ctx.beginPath();
+        ctx.moveTo(entry.peakXPx - r, entry.peakYPx - r);
+        ctx.lineTo(entry.peakXPx + r, entry.peakYPx + r);
+        ctx.moveTo(entry.peakXPx + r, entry.peakYPx - r);
+        ctx.lineTo(entry.peakXPx - r, entry.peakYPx + r);
+        ctx.stroke();
+      }
+    }
+  }
+  ctx.globalAlpha = 1;
+}

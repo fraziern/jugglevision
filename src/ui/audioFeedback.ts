@@ -1,0 +1,44 @@
+import { toneFrequencyHz } from '../game/feedback';
+
+/** How long a hit tone lasts, in seconds. */
+const toneSec = 0.14;
+
+/**
+ * The hit tone (WebAudio). Browsers keep audio off until the page has had a user gesture, so the
+ * context is made in `unlock()`, which main.ts calls from the first click or key press; until
+ * then, and while `enabled` is false, `playHit` does nothing. A miss makes no sound.
+ */
+export class AudioFeedback {
+  enabled = true;
+  private ctx: AudioContext | null = null;
+
+  /** Call from a user gesture. Safe to call again. */
+  unlock(): void {
+    if (this.ctx === null) {
+      try {
+        this.ctx = new AudioContext({ latencyHint: 'interactive' });
+      } catch {
+        return; // no WebAudio: stay silent
+      }
+    }
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+  }
+
+  /** A short tone whose pitch rises with the score. */
+  playHit(score: number): void {
+    const ctx = this.ctx;
+    if (!this.enabled || ctx?.state !== 'running') return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = toneFrequencyHz(score);
+    // A quick attack and a decay, so it is a blip and not a click.
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.25, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + toneSec);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + toneSec + 0.02);
+  }
+}

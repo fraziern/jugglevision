@@ -15,6 +15,11 @@ import { drawPatternBox } from './ui/patternBoxOverlay';
 import { TargetEditor, maxRadiusFrac, minRadiusFrac } from './game/targets';
 import { TargetInput } from './ui/targetInput';
 import { drawTargets } from './ui/targetOverlay';
+import { PeakDetector, peakOptionsForFrame } from './track/peakDetector';
+import { evaluatePeak } from './game/hits';
+import { FeedbackLog } from './game/feedback';
+import { AudioFeedback } from './ui/audioFeedback';
+import { drawFeedback } from './ui/feedbackOverlay';
 import { downloadTextFile } from './ui/downloadFile';
 import { TrackLog } from './track/trackLog';
 import { LiveErrorMeter } from './track/liveError';
@@ -67,6 +72,13 @@ let tracker = new TrackManager({
   },
 });
 let trackerHeightPx = 0;
+/** Peaks (SPEC 3.1) are scored against the targets and shown as feedback (3.5). */
+let peakDetector = new PeakDetector();
+const feedback = new FeedbackLog();
+const audio = new AudioFeedback();
+const peakLatencyMs = new Ema(0.2);
+/** The last scored peak, for the HUD. */
+let lastResultText = '–';
 const roiClient = new RoiClient();
 /** Dev only: `?opts={"resetRadiusPx":30}` overrides tracker options, to try values on a clip. */
 const devTrackerOptions: TrackManagerOptions = import.meta.env.DEV
@@ -191,6 +203,21 @@ videoCanvas.addOverlay((ctx, view) => {
     drawTargets(ctx, view, pair, !boxToggle.checked);
   }
 });
+// Last, so the feedback is drawn over the targets.
+videoCanvas.addOverlay((ctx, view) => {
+  drawFeedback(ctx, view, feedback.active(lastFrameSec));
+});
+
+audio.enabled = byId('sound-toggle', HTMLInputElement).checked;
+byId('sound-toggle', HTMLInputElement).addEventListener('change', (e) => {
+  if (e.target instanceof HTMLInputElement) audio.enabled = e.target.checked;
+});
+// Browsers keep audio off until a user gesture: any click or key press turns it on.
+for (const type of ['pointerdown', 'keydown'] as const) {
+  window.addEventListener(type, () => {
+    audio.unlock();
+  });
+}
 detection.onResult = () => {
   const tSec = detection.latestMediaTimeSec;
   if (tSec !== null) {
@@ -252,6 +279,8 @@ scheduler.onFrame((frame) => {
   if (frame.discontinuity) {
     detection.clearResults();
     tracker.reset();
+    peakDetector.reset();
+    feedback.clear();
     trackLog.note(frame.mediaTimeSec, 'discontinuity');
     roiClient.cancel(); // its answer is about the old moment
     ringError.reset();
@@ -260,6 +289,7 @@ scheduler.onFrame((frame) => {
   if (heightPx > 0 && heightPx !== trackerHeightPx) {
     trackerHeightPx = heightPx; // pixel gates and gravity scale with the frame
     ringError = new LiveErrorMeter(0.05 * heightPx, { maxPairPx: 0.15 * heightPx });
+    peakDetector = new PeakDetector(peakOptionsForFrame(heightPx));
     tracker = new TrackManager({
       ...trackerOptionsForFrame(heightPx),
       ...devTrackerOptions,
@@ -273,6 +303,7 @@ scheduler.onFrame((frame) => {
   lastFrameSec = frame.mediaTimeSec;
   tracker.advance(frame.mediaTimeSec);
   trackLog.frame(frame.mediaTimeSec, tracker.tracks);
+  const scored = scorePeaks(frame.mediaTimeSec);
   if (roiEnabled && activeSource !== null && !roiClient.busy) {
     const regions = tracker.roiRequests();
     if (regions.length > 0) void roiClient.search(activeSource.video, frame.mediaTimeSec, regions);
@@ -287,11 +318,39 @@ scheduler.onFrame((frame) => {
     detection.onFrame(activeSource.video, frame.mediaTimeSec, frame.discontinuity);
   }
   videoCanvas.draw();
+  // From the apex to the feedback being drawn: the detection lag plus this frame's processing. It
+  // leaves out what happens outside the page (camera exposure, display).
+  for (const peak of scored) {
+    peakLatencyMs.add((frame.mediaTimeSec - peak.tSec) * 1000 + (performance.now() - startMs));
+  }
   controls.updateTime(frame.mediaTimeSec);
   frameStats.add(frame);
   updateHud(frame.mediaTimeSec, frame.frameIndex);
   frameCpuMs.add(performance.now() - startMs); // shown on the next HUD update
 });
+
+/**
+ * Finds this frame's peaks and scores them against the targets, adding feedback (and a tone for a
+ * hit). Scores only while the targets are shown and the pattern box is not being edited. Returns
+ * the peaks that were scored.
+ */
+function scorePeaks(tSec: number): { tSec: number }[] {
+  const peaks = peakDetector.update(tSec, tracker.tracks, tracker.gravityPxPerS2);
+  const pair = targets.circles;
+  if (pair === null || !targetsToggle.checked || boxToggle.checked) return [];
+  const scored: { tSec: number }[] = [];
+  for (const peak of peaks) {
+    const result = evaluatePeak(peak, pair);
+    if (result === null) continue; // a low pass
+    feedback.add(result);
+    if (result.hit) audio.playHit(result.score);
+    lastResultText = result.hit
+      ? `hit ${result.side} ${String(result.score)} (dx ${result.dxPx.toFixed(0)}, dy ${result.dyPx.toFixed(0)} px)`
+      : `miss ${result.side} (${result.distPx.toFixed(0)} px out of ${result.radiusPx.toFixed(0)})`;
+    scored.push(peak);
+  }
+  return scored;
+}
 
 /** frameIndex is null when filling the HUD without a frame callback (e.g. a paused clip). */
 function updateHud(mediaTimeSec: number, frameIndex: number | null): void {
@@ -318,6 +377,11 @@ function updateHud(mediaTimeSec: number, frameIndex: number | null): void {
     trackerHeightPx > 0
       ? `${tracker.gravityPxPerS2.toFixed(0)} px/s² (${(tracker.gravityPxPerS2 / trackerHeightPx).toFixed(2)} H/s², ${String(tracker.gravityFitCount)} fits)`
       : '–',
+  );
+  hud.set('last peak', lastResultText);
+  hud.set(
+    'peak latency',
+    Number.isNaN(peakLatencyMs.value) ? '–' : `${peakLatencyMs.value.toFixed(0)} ms`,
   );
   hud.set('tracker', Number.isNaN(trackerMs.value) ? '–' : `${trackerMs.value.toFixed(2)} ms`);
   hud.set(
@@ -388,6 +452,10 @@ function deactivate(): void {
   roiWorkerMs.reset();
   roiClient.cancel();
   ringError.reset();
+  peakDetector.reset();
+  feedback.clear();
+  peakLatencyMs.reset();
+  lastResultText = '–';
   detection.clearResults();
   tracker.reset();
   tracker.resetGravity(); // another source, another camera setup
