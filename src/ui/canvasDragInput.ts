@@ -78,6 +78,8 @@ export class CanvasDragInput {
 
   /** Turns editing on or off; off also gives the cursor back. */
   setEnabled(enabled: boolean): void {
+    // Only the one that is on touches the cursor, so turning this off cannot undo another input's.
+    if (enabled === this.enabled) return;
     this.enabled = enabled;
     if (!enabled) {
       this.editor.cancel();

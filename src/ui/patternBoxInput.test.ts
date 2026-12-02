@@ -126,6 +126,16 @@ describe('PatternBoxInput', () => {
     }
   });
 
+  it('turning one input off does not undo the cursor another set on the same canvas', () => {
+    const f = fakes();
+    const boxInput = new PatternBoxInput(f.canvas, new PatternBoxEditor(), () => false);
+    const other = new PatternBoxInput(f.canvas, new PatternBoxEditor(), () => false);
+    boxInput.setEnabled(true);
+    other.setEnabled(false); // it was never on: it must leave the cursor alone
+    expect(f.canvas.style.cursor).toBe('crosshair');
+    expect(f.canvas.style.touchAction).toBe('none');
+  });
+
   it('dispose removes every listener', () => {
     const { input, listeners } = setup();
     input.dispose();

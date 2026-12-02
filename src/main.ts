@@ -153,8 +153,13 @@ targetInput.onChange = () => {
   videoCanvas.draw();
 };
 function updateEditing(): void {
-  boxInput.setEnabled(boxToggle.checked);
-  targetInput.setEnabled(targetsToggle.checked && !boxToggle.checked);
+  // Turn the one that is going off first, so it cannot reset the cursor the other one just set.
+  const boxOn = boxToggle.checked;
+  const targetsOn = targetsToggle.checked && !boxOn;
+  if (!boxOn) boxInput.setEnabled(false);
+  if (!targetsOn) targetInput.setEnabled(false);
+  if (boxOn) boxInput.setEnabled(true);
+  if (targetsOn) targetInput.setEnabled(true);
 }
 boxToggle.addEventListener('change', updateEditing);
 targetsToggle.addEventListener('change', () => {
@@ -162,6 +167,7 @@ targetsToggle.addEventListener('change', () => {
   videoCanvas.draw();
 });
 radiusSlider.min = String(minRadiusFrac * 100);
+radiusSlider.value = String(targets.radiusFrac * 100); // a reload may have restored an old value
 radiusSlider.max = String(maxRadiusFrac * 100);
 radiusSlider.addEventListener('input', () => {
   targets.setRadiusFrac(Number(radiusSlider.value) / 100);

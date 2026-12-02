@@ -74,6 +74,8 @@ type Drag = { grabDx: number; grabDy: number; start: Target };
  */
 export class TargetEditor {
   private targetValue: Target | null = null;
+  /** The radius, kept apart from the target so it can be set before there is a box or mid-drag. */
+  private radiusFracValue = defaultRadiusFrac;
   private drag: Drag | null = null;
   private frameWidthPx = 0;
   private frameHeightPx = 0;
@@ -86,7 +88,7 @@ export class TargetEditor {
     if (this.targetValue === null) {
       const box = this.getBox();
       if (box === null) return null;
-      this.targetValue = defaultTarget(box);
+      this.targetValue = defaultTarget(box, this.radiusFracValue);
     }
     return this.targetValue;
   }
@@ -138,7 +140,6 @@ export class TargetEditor {
     const widthPx = box.x2 - box.x1;
     const heightPx = box.y2 - box.y1;
     const cx = centerXPx(box);
-    const radiusPx = drag.start.radiusFrac * widthPx;
     // Where the grabbed circle's center is now, as its distance from the center line (the other
     // circle is its mirror, so crossing the line just swaps the sides) and its height. The
     // circles may not leave the frame.
@@ -147,7 +148,7 @@ export class TargetEditor {
     this.targetValue = {
       xFrac: dxPx / (widthPx / 2),
       yFrac: (yPx - box.y1) / heightPx,
-      radiusFrac: radiusPx / widthPx,
+      radiusFrac: this.radiusFracValue,
     };
   }
 
@@ -162,22 +163,31 @@ export class TargetEditor {
 
   /** Abandons the drag: the target goes back to where it started. */
   cancel(): void {
-    if (this.drag !== null) this.targetValue = this.drag.start;
+    if (this.drag !== null) {
+      this.targetValue = { ...this.drag.start, radiusFrac: this.radiusFracValue };
+    }
     this.drag = null;
   }
 
-  /** Sets the radius (box widths), kept in the slider's range. */
+  /** The radius in box widths. */
+  get radiusFrac(): number {
+    return this.radiusFracValue;
+  }
+
+  /** Sets the radius (box widths), kept in the slider's range; fine before there is a box. */
   setRadiusFrac(radiusFrac: number): void {
-    const t = this.target;
-    if (t === null || !Number.isFinite(radiusFrac)) return;
-    this.targetValue = { ...t, radiusFrac: clamp(radiusFrac, minRadiusFrac, maxRadiusFrac) };
+    if (!Number.isFinite(radiusFrac)) return;
+    this.radiusFracValue = clamp(radiusFrac, minRadiusFrac, maxRadiusFrac);
+    if (this.targetValue !== null) {
+      this.targetValue = { ...this.targetValue, radiusFrac: this.radiusFracValue };
+    }
   }
 
   /** Puts the target back in the top corners of the box, keeping the radius. */
   reset(): void {
     const box = this.getBox();
     if (box === null) return;
-    this.targetValue = defaultTarget(box, this.targetValue?.radiusFrac ?? defaultRadiusFrac);
+    this.targetValue = defaultTarget(box, this.radiusFracValue);
     this.drag = null;
   }
 }

@@ -192,4 +192,24 @@ describe('TargetEditor', () => {
     expect(editor.circles?.right.xPx).toBeCloseTo(440); // 500 - 60
     expect(editor.circles?.right.yPx).toBeCloseTo(110); // 50 + 60
   });
+
+  it('keeps a radius set before there is a box, and mid-drag', () => {
+    const { editor, setBox } = make(null);
+    editor.setRadiusFrac(0.2);
+    expect(editor.radiusFrac).toBe(0.2);
+    setBox(box);
+    expect(editor.circles?.right.radiusPx).toBeCloseTo(80);
+    editor.pointerDown(
+      ...(() => {
+        const c = editor.circles;
+        return [c?.right.xPx ?? 0, c?.right.yPx ?? 0, 4] as [number, number, number];
+      })(),
+    );
+    editor.pointerMove(400, 150);
+    editor.setRadiusFrac(0.05); // the slider, by keyboard, during the drag
+    editor.pointerMove(390, 160);
+    expect(editor.circles?.right.radiusPx).toBeCloseTo(20);
+    editor.cancel();
+    expect(editor.circles?.right.radiusPx).toBeCloseTo(20); // cancel keeps the new radius
+  });
 });
