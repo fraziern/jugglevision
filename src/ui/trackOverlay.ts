@@ -1,4 +1,5 @@
 import type { Track, TrackStatus } from '../track/trackManager';
+import { hsvToCss } from '../track/color';
 import type { OverlayView } from './videoCanvas';
 
 /** One color per ID, so a track keeps its color across frames and the trails are told apart. */
@@ -46,6 +47,15 @@ export function drawTracks(
       ctx.fillText(`#${String(t.id)}${t.status === 'dormant' ? ' (held)' : ''}`, 0, 0);
     }
     ctx.restore();
+    if (t.color !== null && t.status !== 'tentative') {
+      // The learned LED color, as a swatch beside the ring.
+      ctx.fillStyle = hsvToCss(t.color);
+      ctx.beginPath();
+      ctx.arc(t.xPx + fontPx * 1.1, t.yPx, fontPx * 0.45, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.stroke();
+    }
   }
   ctx.setLineDash([]);
   ctx.globalAlpha = 1;

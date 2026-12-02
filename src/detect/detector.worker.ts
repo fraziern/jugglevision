@@ -10,7 +10,8 @@ import ortWasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url
 import { createWithFallback } from './backendFallback';
 import { allLimits, gpuLabel } from './gpuInfo';
 import type { Backend, DetectorConfig, FromWorker, ToWorker } from './detector';
-import { computeLetterbox, letterboxPadValue, rgbaToChw } from './letterbox';
+import { computeLetterbox, letterboxPadValue, rgbaToChw, sourceToInput } from './letterbox';
+import { sampleBoxColor } from '../track/color';
 import { loadModel } from './modelLoader';
 import { defaultPostprocess, postprocess } from './postprocess';
 
@@ -116,7 +117,8 @@ async function detect(msg: Extract<ToWorker, { type: 'detect' }>): Promise<FromW
     ctx.fillStyle = `rgb(${String(pad)}, ${String(pad)}, ${String(pad)})`;
     ctx.fillRect(0, 0, size, size);
     ctx.drawImage(bitmap, lb.padXPx, lb.padYPx, lb.scaledWidthPx, lb.scaledHeightPx);
-    rgbaToChw(ctx.getImageData(0, 0, size, size).data, size, chw);
+    const rgba = ctx.getImageData(0, 0, size, size).data;
+    rgbaToChw(rgba, size, chw);
     const input = new ort.Tensor('float32', chw, [1, 3, size, size]);
 
     const t1 = performance.now();
@@ -141,6 +143,11 @@ async function detect(msg: Extract<ToWorker, { type: 'detect' }>): Promise<FromW
         mergeAcrossClasses: config.mergeAcrossClasses,
       },
     );
+    // The pixels are already here: read each box's LED color (SPEC 2.4) without a second copy.
+    for (const d of detections) {
+      const color = sampleBoxColor(rgba, size, size, sourceToInput(d.box, lb));
+      if (color !== null) d.color = color;
+    }
     const t3 = performance.now();
     return {
       type: 'result',

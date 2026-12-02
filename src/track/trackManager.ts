@@ -17,6 +17,8 @@
  */
 import type { Detection } from '../detect/types';
 import { assign } from './hungarian';
+import { ColorLearner } from './color';
+import type { ColorSample } from '../detect/types';
 import { GravityKalman, type GravityKalmanOptions, type KalmanSnapshot } from './gravityKalman';
 
 export type TrackStatus = 'tentative' | 'active' | 'dormant';
@@ -70,6 +72,8 @@ export interface Track {
   readonly yPx: number;
   readonly vxPxPerS: number;
   readonly vyPxPerS: number;
+  /** The ball's LED color learned from its detection boxes, or null before any sample. */
+  readonly color: ColorSample | null;
   /** Matched rounds since the filter last restarted (its velocity is a guess until about 3). */
   readonly sinceRestart: number;
   /** Detector rounds that matched this track. */
@@ -87,6 +91,8 @@ interface InternalTrack {
   status: TrackStatus | 'dead';
   classId: number;
   kf: GravityKalman;
+  /** Learns the LED color from the boxes matched to this track. */
+  color: ColorLearner;
   /** The filter state at each recent frame, to apply a late detection at its own time. */
   history: { tSec: number; snap: KalmanSnapshot }[];
   /** Time the filter state is at. */
@@ -241,6 +247,7 @@ export class TrackManager {
       matchedTrack.add(ti);
       matchedPoint.add(pi);
       this.hit(t, p.xPx, p.yPx, p.d.classId, lagSec);
+      if (p.d.color !== undefined) t.color.add(p.d.color);
     }
 
     // Second chance: an active track that found nothing near its prediction (it was caught, or
@@ -285,6 +292,7 @@ export class TrackManager {
       matchedTrack.add(l.ti);
       matchedPoint.add(f.pi);
       this.hit(l.t, f.p.xPx, f.p.yPx, f.p.d.classId, lagSec, true);
+      if (f.p.d.color !== undefined) l.t.color.add(f.p.d.color);
     }
 
     candidates.forEach((t, ti) => {
@@ -300,7 +308,7 @@ export class TrackManager {
         const size = Math.max(p.d.box.x2 - p.d.box.x1, p.d.box.y2 - p.d.box.y1);
         if (born.some((b) => Math.hypot(p.xPx - b.xPx, p.yPx - b.yPx) < 0.5 * size)) return;
         born.push({ xPx: p.xPx, yPx: p.yPx });
-        this.birth(p.xPx, p.yPx, p.d.classId, detTSec, lagSec);
+        this.birth(p.xPx, p.yPx, p.d.classId, detTSec, lagSec, p.d.color);
       });
 
     this.tracks_ = this.tracks_.filter(
@@ -447,10 +455,19 @@ export class TrackManager {
     }
   }
 
-  private birth(xPx: number, yPx: number, classId: number, detTSec: number, lagSec: number): void {
+  private birth(
+    xPx: number,
+    yPx: number,
+    classId: number,
+    detTSec: number,
+    lagSec: number,
+    color: ColorSample | undefined,
+  ): void {
     const kf = new GravityKalman(this.filterOptions);
     kf.init(xPx, yPx);
     kf.predict(lagSec);
+    const learner = new ColorLearner();
+    if (color !== undefined) learner.add(color);
     this.tracks_.push({
       id: 0,
       status: 'tentative',
@@ -463,6 +480,7 @@ export class TrackManager {
       trail: [],
       recent: [],
       history: [],
+      color: learner,
       held: false,
       sinceRestart: 0,
       lastXPx: xPx,
@@ -482,6 +500,7 @@ function toView(t: InternalTrack, nowSec: number): Track {
     vxPxPerS: s.vxPxPerS,
     vyPxPerS: s.vyPxPerS,
     coastSec: Math.max(0, nowSec - t.lastHitSec),
+    color: t.color.signature,
     sinceRestart: t.sinceRestart,
     hits: t.hits,
     missedRounds: t.missedRounds,
