@@ -2,14 +2,14 @@ import { CameraSource } from './capture/cameraSource';
 import { FrameScheduler } from './capture/frameScheduler';
 import { LoadSupersededError, type FrameSource, type VideoInfo } from './capture/frameSource';
 import { FrameStats } from './capture/frameStats';
-import { RoiSampler } from './capture/roiSampler';
+import { RoiClient } from './capture/roiClient';
 import { VideoFileSource } from './capture/videoFileSource';
 import { WorkerDetector } from './detect/workerDetector';
 import { DetectionController } from './ui/detectionController';
 import { availableModels } from './detect/models';
 import { drawDetections } from './ui/detectionOverlay';
 import { drawTracks } from './ui/trackOverlay';
-import { refineWithRoi } from './track/roiRefiner';
+import { LiveErrorMeter } from './track/liveError';
 import { TrackManager, trackerOptionsForFrame } from './track/trackManager';
 import { Hud } from './ui/hud';
 import { Ema } from './util/ema';
@@ -47,11 +47,16 @@ controls.onScrubChange = (scrubbing) => {
 const frameStats = new FrameStats();
 let tracker = new TrackManager();
 let trackerHeightPx = 0;
-const roiSampler = new RoiSampler();
+const roiClient = new RoiClient();
+/** Dev only: `?noroi` switches the color search off, to compare the ring error without it. */
+const roiEnabled = !(import.meta.env.DEV && new URLSearchParams(location.search).has('noroi'));
+/** How far the rings drawn were from the detector's balls, a few frames later (SPEC 2.5). */
+let ringError = new LiveErrorMeter(50);
 /** Main-thread ms per frame spent on tracking: advance, the ROI step and the detector results. */
 const trackerMs = new Ema(0.1);
-/** Share of the ROI searches that found their ball. */
+/** Share of the ROI searches that found their ball, and the worker's ms per search. */
 const roiHitRate = new Ema(0.1);
+const roiWorkerMs = new Ema(0.1);
 /** Time spent in `tracker.ingest` since the last frame, added to that frame's tracker ms. */
 let ingestMs = 0;
 const hud = new Hud(byId('hud', HTMLPreElement));
@@ -92,10 +97,28 @@ detection.onResult = () => {
   if (tSec !== null) {
     const startMs = performance.now();
     tracker.ingest(tSec, detection.ballDetections);
+    ringError.compare(
+      tSec,
+      detection.ballDetections.map((d) => ({
+        xPx: (d.box.x1 + d.box.x2) / 2,
+        yPx: (d.box.y1 + d.box.y2) / 2,
+      })),
+    );
     ingestMs += performance.now() - startMs;
   }
   // A paused frame isn't redrawn by the frame loop, so show its boxes now.
   if (activeSource?.video.paused === true) videoCanvas.draw();
+};
+roiClient.onResult = (tSec, results, workerMs) => {
+  const startMs = performance.now();
+  for (const r of results) {
+    if (r.blob !== null) tracker.applyBlob(r.id, r.blob.xPx, r.blob.yPx, tSec);
+  }
+  if (results.length > 0) {
+    roiHitRate.add(results.filter((r) => r.blob !== null).length / results.length);
+  }
+  roiWorkerMs.add(workerMs);
+  ingestMs += performance.now() - startMs;
 };
 detection.onStatusChange = () => {
   // Only once a frame has filled the HUD, so the detector lines stay below the others.
@@ -117,10 +140,12 @@ scheduler.onFrame((frame) => {
   if (frame.discontinuity) {
     detection.clearResults();
     tracker.reset();
+    ringError.reset();
   }
   const heightPx = activeSource?.video.videoHeight ?? 0;
   if (heightPx > 0 && heightPx !== trackerHeightPx) {
     trackerHeightPx = heightPx; // pixel gates and gravity scale with the frame
+    ringError = new LiveErrorMeter(0.05 * heightPx, { maxPairPx: 0.15 * heightPx });
     tracker = new TrackManager({
       ...trackerOptionsForFrame(heightPx),
       firstId: tracker.nextTrackId,
@@ -128,8 +153,14 @@ scheduler.onFrame((frame) => {
   }
   const trackStartMs = performance.now();
   tracker.advance(frame.mediaTimeSec);
-  const roi = refineWithRoi(tracker, roiSampler);
-  if (roi.requested > 0) roiHitRate.add(roi.found / roi.requested);
+  if (roiEnabled && activeSource !== null && !roiClient.busy) {
+    const regions = tracker.roiRequests();
+    if (regions.length > 0) void roiClient.search(activeSource.video, frame.mediaTimeSec, regions);
+  }
+  ringError.record(
+    frame.mediaTimeSec,
+    tracker.tracks.filter((t) => t.status === 'active'),
+  );
   trackerMs.add(performance.now() - trackStartMs + ingestMs);
   ingestMs = 0;
   if (activeSource !== null) {
@@ -162,7 +193,15 @@ function updateHud(mediaTimeSec: number, frameIndex: number | null): void {
   hud.set('tracker', Number.isNaN(trackerMs.value) ? '–' : `${trackerMs.value.toFixed(2)} ms`);
   hud.set(
     'color search',
-    Number.isNaN(roiHitRate.value) ? '–' : `${(100 * roiHitRate.value).toFixed(0)}% found`,
+    Number.isNaN(roiHitRate.value)
+      ? '–'
+      : `${(100 * roiHitRate.value).toFixed(0)}% found, ${roiWorkerMs.value.toFixed(1)} ms (worker)`,
+  );
+  hud.set(
+    'ring error',
+    Number.isNaN(ringError.meanPx)
+      ? '–'
+      : `${ringError.meanPx.toFixed(0)} px, ${(100 * ringError.farFraction).toFixed(0)}% over 0.05 H`,
   );
   for (const [label, value] of detection.hudLines()) hud.set(label, value);
 }
@@ -217,7 +256,9 @@ function deactivate(): void {
   frameCpuMs.reset();
   trackerMs.reset();
   roiHitRate.reset();
-  roiSampler.attach(null);
+  roiWorkerMs.reset();
+  roiClient.cancel();
+  ringError.reset();
   detection.clearResults();
   tracker.reset();
   hud.clear();
@@ -234,7 +275,6 @@ async function activate(source: FrameSource, start: () => Promise<VideoInfo>): P
     if (activeSource !== source) return; // switched away while starting
     if (source.kind === 'file') controls.attach(source.video); // a camera can't seek or pause
     videoCanvas.attach(source.video);
-    roiSampler.attach(source.video);
     listenToVideo(source.video);
     scheduler.start(source.video);
     // A paused clip presents no new frame, so fill the HUD now rather than on the next play.

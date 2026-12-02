@@ -1,0 +1,97 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>ROI worker bench</title>
+<video id="v" muted playsinline loop></video>
+<script>
+  // Dev tool (not shipped): reading the ROI regions in a worker, one job in flight.
+  const params = new URLSearchParams(location.search);
+  const clip = params.get('clip');
+  const side = Number(params.get('side') ?? 180);
+  const v = document.getElementById('v');
+  const regions = [
+    { x: 600, y: 300 },
+    { x: 1000, y: 500 },
+    { x: 1300, y: 250 },
+  ].map((r) => ({ x: r.x - side / 2, y: r.y - side / 2, w: side, h: side }));
+
+  const workerSrc = `
+    const off = new OffscreenCanvas(${side}, ${side * 3});
+    const ctx = off.getContext('2d', { willReadFrequently: true });
+    onmessage = async (e) => {
+      const { mode, regions, input } = e.data;
+      const t0 = performance.now();
+      if (mode === 'F_videoframe') {
+        await Promise.all(regions.map(async (r) => {
+          const buf = new Uint8Array(r.w * r.h * 4);
+          await input.copyTo(buf, { rect: { x: r.x, y: r.y, width: r.w, height: r.h }, format: 'RGBA' });
+        }));
+        input.close();
+      } else if (mode === 'G_bitmap_atlas') {
+        regions.forEach((r, i) => ctx.drawImage(input, r.x, r.y, r.w, r.h, 0, i * ${side}, r.w, r.h));
+        regions.forEach((r, i) => ctx.getImageData(0, i * ${side}, r.w, r.h));
+        input.close();
+      } else if (mode === 'H_bitmap_full') {
+        ctx.drawImage(input, 0, 0);
+        regions.forEach((r) => ctx.getImageData(r.x, r.y, r.w, r.h));
+        input.close();
+      }
+      postMessage({ workerMs: performance.now() - t0 });
+    };
+  `;
+  const worker = new Worker(
+    URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' })),
+  );
+  const results = {};
+
+  async function runMode(mode) {
+    const mainMs = [];
+    const jobMs = [];
+    const roundTrip = [];
+    let inflight = false;
+    let sent = 0;
+    let frames = 0;
+    let done;
+    const finished = new Promise((r) => (done = r));
+    let sentAt = 0;
+    worker.onmessage = (e) => {
+      inflight = false;
+      jobMs.push(e.data.workerMs);
+      roundTrip.push(performance.now() - sentAt);
+      if (jobMs.length >= 60) done();
+    };
+    const t0all = performance.now();
+    const step = async () => {
+      frames++;
+      if (!inflight && jobMs.length < 60) {
+        const t0 = performance.now();
+        let input;
+        if (mode === 'F_videoframe') input = new VideoFrame(v);
+        else input = await createImageBitmap(v);
+        // The createImageBitmap await is not main-thread blocking, measure the synchronous start only.
+        worker.postMessage({ mode, regions, input }, [input]);
+        mainMs.push(performance.now() - t0);
+        inflight = true;
+        sentAt = performance.now();
+        sent++;
+      }
+      if (jobMs.length < 60) v.requestVideoFrameCallback(step);
+    };
+    v.requestVideoFrameCallback(step);
+    await finished;
+    const med = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
+    const elapsed = performance.now() - t0all;
+    results[mode] = {
+      mainThreadMs: +med(mainMs).toFixed(2),
+      workerJobMs: +med(jobMs.slice(5)).toFixed(2),
+      roundTripMs: +med(roundTrip.slice(5)).toFixed(2),
+      jobsPerSec: +((jobMs.length / elapsed) * 1000).toFixed(1),
+    };
+  }
+
+  (async () => {
+    v.src = clip;
+    await v.play();
+    for (const mode of ['F_videoframe', 'G_bitmap_atlas', 'H_bitmap_full']) await runMode(mode);
+    window.__result = { side, results };
+  })().catch((e) => (window.__result = { error: String(e) }));
+</script>

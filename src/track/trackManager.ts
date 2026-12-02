@@ -18,21 +18,23 @@
 import type { Detection } from '../detect/types';
 import { assign } from './hungarian';
 import { ColorLearner } from './color';
+import type { RoiRegion } from './roiSearch';
 import type { ColorSample } from '../detect/types';
 import { GravityKalman, type GravityKalmanOptions, type KalmanSnapshot } from './gravityKalman';
 
-/** Where a track wants the ROI blob finder to look (see `TrackManager.roiRequests`). */
-export interface RoiRequest {
-  id: number;
-  /** The filter's position at the current frame: the center of the region. */
+/** One measurement of a ball's center, kept so it can be replayed. */
+interface Measurement {
   xPx: number;
   yPx: number;
-  /** Half the side of the region to read. */
-  halfPx: number;
-  /** Radius of the ball-sized window for `findBlob`. */
-  windowRadiusPx: number;
-  /** The track's learned hue. */
-  hueDeg: number;
+  /** Undefined: the filter's default measurement noise. */
+  sigmaPx: number | undefined;
+}
+
+/** The filter at one frame: the state before any measurement of that frame, then those. */
+interface HistoryEntry {
+  tSec: number;
+  snap: KalmanSnapshot;
+  meas: Measurement[];
 }
 
 export type TrackStatus = 'tentative' | 'active' | 'dormant';
@@ -120,7 +122,7 @@ interface InternalTrack {
   /** Learns the LED color from the boxes matched to this track. */
   color: ColorLearner;
   /** The filter state at each recent frame, to apply a late detection at its own time. */
-  history: { tSec: number; snap: KalmanSnapshot; meas?: { xPx: number; yPx: number } }[];
+  history: HistoryEntry[];
   /** Time the filter state is at. */
   tSec: number;
   /** Time of the last matched detection (frozen state's time when dormant). */
@@ -247,7 +249,7 @@ export class TrackManager {
       if (t.status !== 'dormant') {
         t.kf.predict(tSec - t.tSec, !t.held);
         t.tSec = tSec;
-        t.history.push({ tSec, snap: t.kf.snapshot() });
+        t.history.push({ tSec, snap: t.kf.snapshot(), meas: [] });
         while (t.history.length > 1 && tSec - (t.history[0]?.tSec ?? tSec) > 0.6) {
           t.history.shift();
         }
@@ -272,8 +274,8 @@ export class TrackManager {
    * Where each track wants a look at the current frame (SPEC 2.5): the tracks that are flying and
    * know their color. Search the pixels there with `findBlob`, then report with `applyBlob`.
    */
-  roiRequests(): RoiRequest[] {
-    const requests: RoiRequest[] = [];
+  roiRequests(): RoiRegion[] {
+    const requests: RoiRegion[] = [];
     for (const t of this.tracks_) {
       const color = t.color.signature;
       if (t.status !== 'active' || t.held || color === null || t.color.samples < 3) continue;
@@ -292,31 +294,35 @@ export class TrackManager {
     return requests;
   }
 
-  /** The ball of track `id` was found at this position in the current frame: correct the filter. */
-  applyBlob(id: number, xPx: number, yPx: number): void {
+  /**
+   * The ball of track `id` was found at this position in the frame at `tSec` (the current frame
+   * or an earlier one: the search runs in a worker and its answer arrives a few frames late).
+   * Corrects the filter as of that frame and re-predicts to now. Ignored if the track restarted
+   * after that frame, since the old frame no longer describes this filter.
+   */
+  applyBlob(id: number, xPx: number, yPx: number, tSec: number): void {
     const t = this.tracks_.find((x) => x.id === id && x.status === 'active');
-    if (t === undefined) return;
-    const at = t.kf.state;
+    if (t === undefined || tSec > this.nowSec + 1e-9) return;
+    const lagSec = Math.max(0, this.nowSec - tSec);
+    if (!t.history.some((h) => h.tSec <= tSec + 1e-9)) return; // older than the last restart
+    const at = t.kf.meanAt(-lagSec, !t.held);
     if (t.sinceRestart >= 3 && Math.hypot(xPx - at.xPx, yPx - at.yPx) > this.resetRadiusPx) {
       // The ball left the model's path (a throw, a catch): do not wait for a detection to say so.
-      this.restartFilter(t, xPx, yPx, 0);
+      // Waiting for a second blob to confirm was tried and was worse: most far blobs are real.
+      this.restartFilter(t, xPx, yPx, lagSec);
       t.recent = [];
       t.held = false;
       t.sinceRestart = 0;
     } else {
-      t.kf.update(xPx, yPx, this.roiSigmaPx);
+      if (!this.measureAt(t, xPx, yPx, lagSec, this.roiSigmaPx, false)) return;
       t.sinceRestart++;
-      const last = t.history[t.history.length - 1];
-      if (last !== undefined && Math.abs(last.tSec - this.nowSec) < 1e-9) {
-        last.snap = t.kf.snapshot(); // a late detection replays from here, with this update in it
-        last.meas = { xPx, yPx };
-      }
     }
-    t.lastBlobSec = this.nowSec;
-    t.lastMeasSec = this.nowSec;
-    t.lastMeasXPx = xPx;
-    t.lastMeasYPx = yPx;
-    this.setTrailPoint(t, this.nowSec);
+    t.lastBlobSec = Math.max(t.lastBlobSec, tSec);
+    if (tSec >= t.lastMeasSec) {
+      t.lastMeasSec = tSec;
+      t.lastMeasXPx = xPx;
+      t.lastMeasYPx = yPx;
+    }
   }
 
   /** One detector round for the frame at `detTSec` (≤ the current time). */
@@ -457,7 +463,7 @@ export class TrackManager {
       t.recent = [];
       t.held = false;
     } else {
-      this.updateAt(t, xPx, yPx, lagSec);
+      this.measureAt(t, xPx, yPx, lagSec, undefined, true);
     }
     t.hits++;
     t.sinceRestart = restarted ? 0 : t.sinceRestart + 1;
@@ -504,6 +510,8 @@ export class TrackManager {
       t.kf.init(xPx, yPx);
     }
     t.kf.predict(lagSec);
+    // Start the history again here, so a result for this very frame can still be applied.
+    t.history.push({ tSec: this.nowSec, snap: t.kf.snapshot(), meas: [] });
     // Only a real jump starts a new stroke; a small correction keeps the line continuous.
     const after = t.kf.state;
     if (Math.hypot(after.xPx - before.xPx, after.yPx - before.yPx) <= this.trailBreakPx) return;
@@ -518,16 +526,20 @@ export class TrackManager {
   }
 
   /**
-   * Apply a detection from `lagSec` ago: go back to the filter state of that frame, update, and
-   * predict forward again through the frames since, so the track is exact at the current time.
+   * Apply a measurement of the frame `lagSec` ago: keep it with that frame's history entry, go
+   * back to the filter state of that frame, apply it and everything measured since, and predict
+   * forward again, so the track is exact at the current time. False if there is no history to
+   * put it in (and `approximate` is off); with it on, a detection is applied the old, approximate
+   * way (innovation against the past position, noise inflated by the lag).
    */
-  private updateAt(t: InternalTrack, xPx: number, yPx: number, lagSec: number): void {
-    if (lagSec <= 0) {
-      t.kf.update(xPx, yPx);
-      const last = t.history[t.history.length - 1];
-      if (last !== undefined) last.snap = t.kf.snapshot(); // a later late detection starts from here
-      return;
-    }
+  private measureAt(
+    t: InternalTrack,
+    xPx: number,
+    yPx: number,
+    lagSec: number,
+    sigmaPx: number | undefined,
+    approximate: boolean,
+  ): boolean {
     const detSec = this.nowSec - lagSec;
     let k = -1;
     t.history.forEach((h, i) => {
@@ -535,21 +547,36 @@ export class TrackManager {
     });
     const base = t.history[k];
     if (base === undefined) {
-      t.kf.updateDelayed(xPx, yPx, lagSec, undefined, !t.held);
-      return;
+      if (!approximate) return false;
+      if (lagSec <= 0) t.kf.update(xPx, yPx, sigmaPx);
+      else t.kf.updateDelayed(xPx, yPx, lagSec, sigmaPx, !t.held);
+      return true;
     }
-    t.kf.restore(base.snap);
-    t.kf.predict(Math.max(0, detSec - base.tSec), !t.held);
-    t.kf.update(xPx, yPx);
-    this.setTrailPoint(t, detSec);
-    let at = detSec;
-    for (let i = k + 1; i < t.history.length; i++) {
+    base.meas.push({ xPx, yPx, sigmaPx });
+    if (k === t.history.length - 1 && lagSec <= 0) {
+      t.kf.update(xPx, yPx, sigmaPx); // the newest frame: no need to replay
+      this.setTrailPoint(t, base.tSec);
+    } else {
+      this.replayFrom(t, k);
+    }
+    return true;
+  }
+
+  /** Redo the filter from history entry `k` (its state before its measurements) to now. */
+  private replayFrom(t: InternalTrack, k: number): void {
+    const first = t.history[k];
+    if (first === undefined) return;
+    t.kf.restore(first.snap);
+    let at = first.tSec;
+    for (let i = k; i < t.history.length; i++) {
       const h = t.history[i];
       if (h === undefined) continue;
-      t.kf.predict(h.tSec - at, !t.held);
-      at = h.tSec;
-      if (h.meas !== undefined) t.kf.update(h.meas.xPx, h.meas.yPx, this.roiSigmaPx); // keep the per-frame ROI updates
-      h.snap = t.kf.snapshot();
+      if (i > k) {
+        t.kf.predict(h.tSec - at, !t.held);
+        at = h.tSec;
+        h.snap = t.kf.snapshot();
+      }
+      for (const m of h.meas) t.kf.update(m.xPx, m.yPx, m.sigmaPx);
       this.setTrailPoint(t, h.tSec);
     }
     if (this.nowSec > at) t.kf.predict(this.nowSec - at, !t.held);
@@ -686,6 +713,6 @@ export function trackerOptionsForFrame(heightPx: number): TrackManagerOptions {
     holdRadiusPx: 5 * s,
     heldSpeedPxPerS: 150 * s,
     minBirthScore: 0.7,
-    filter: { gPxPerS2: 10 * heightPx, measurementSigmaPx: 2 * s, accelSigmaPxPerS2: 100 * s },
+    filter: { gPxPerS2: 10 * heightPx, measurementSigmaPx: 2 * s, accelSigmaPxPerS2: 400 * s },
   };
 }

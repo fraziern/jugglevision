@@ -1,0 +1,105 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>ROI readback bench</title>
+<video id="v" muted playsinline loop></video>
+<script>
+  // Dev tool (not shipped): times ways of reading 3 ROI regions of the current video frame.
+  const clip = new URLSearchParams(location.search).get('clip');
+  const side = Number(new URLSearchParams(location.search).get('side') ?? 180);
+  const v = document.getElementById('v');
+  const gl = document.createElement('canvas').getContext('webgl');
+  const dbg = gl && gl.getExtension('WEBGL_debug_renderer_info');
+  const renderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'n/a';
+  const regions = [
+    { x: 600, y: 300 },
+    { x: 1000, y: 500 },
+    { x: 1300, y: 250 },
+  ].map((r) => ({ x: r.x - side / 2, y: r.y - side / 2, w: side, h: side }));
+
+  const cpuAtlas = document.createElement('canvas');
+  cpuAtlas.width = side;
+  cpuAtlas.height = side;
+  const cpuCtx = cpuAtlas.getContext('2d', { willReadFrequently: true });
+
+  const gpuAtlas = document.createElement('canvas');
+  gpuAtlas.width = side;
+  gpuAtlas.height = side * 3;
+  const gpuCtx = gpuAtlas.getContext('2d');
+
+  const full = document.createElement('canvas');
+  full.width = 1920;
+  full.height = 1080;
+  const fullCtx = full.getContext('2d', { willReadFrequently: true });
+
+  const small = document.createElement('canvas');
+  small.width = 480;
+  small.height = 270;
+  const smallCtx = small.getContext('2d', { willReadFrequently: true });
+
+  const methods = {
+    A_cpu_per_region() {
+      for (const r of regions) {
+        cpuCtx.drawImage(v, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
+        cpuCtx.getImageData(0, 0, r.w, r.h);
+      }
+    },
+    B_gpu_atlas() {
+      regions.forEach((r, i) => gpuCtx.drawImage(v, r.x, r.y, r.w, r.h, 0, i * side, r.w, r.h));
+      regions.forEach((r, i) => gpuCtx.getImageData(0, i * side, r.w, r.h));
+    },
+    C_full_cpu_once() {
+      fullCtx.drawImage(v, 0, 0);
+      for (const r of regions) fullCtx.getImageData(r.x, r.y, r.w, r.h);
+    },
+    D_quarter_res() {
+      smallCtx.drawImage(v, 0, 0, 480, 270);
+      smallCtx.getImageData(0, 0, 480, 270);
+    },
+  };
+
+  const results = {};
+  const times = {};
+  async function runAll() {
+    v.src = clip;
+    await v.play();
+    const names = [...Object.keys(methods), 'E_videoframe_copyTo'];
+    for (const name of names) {
+      const samples = [];
+      let n = 0;
+      await new Promise((resolve) => {
+        const step = async () => {
+          const t0 = performance.now();
+          if (name === 'E_videoframe_copyTo') {
+            const frame = new VideoFrame(v);
+            const syncMs = performance.now() - t0;
+            const bufs = await Promise.all(
+              regions.map(async (r) => {
+                const size = r.w * r.h * 4;
+                const buf = new Uint8Array(size);
+                await frame.copyTo(buf, {
+                  rect: { x: r.x, y: r.y, width: r.w, height: r.h },
+                  format: 'RGBA',
+                });
+                return buf;
+              }),
+            );
+            frame.close();
+            samples.push([syncMs, performance.now() - t0]);
+          } else {
+            methods[name]();
+            const ms = performance.now() - t0;
+            samples.push([ms, ms]);
+          }
+          if (++n >= 90) resolve();
+          else v.requestVideoFrameCallback(step);
+        };
+        v.requestVideoFrameCallback(step);
+      });
+      const skip = samples.slice(10);
+      const med = (i) => skip.map((s) => s[i]).sort((a, b) => a - b)[Math.floor(skip.length / 2)];
+      results[name] = { blockingMs: +med(0).toFixed(2), totalMs: +med(1).toFixed(2) };
+    }
+    window.__result = { renderer, side, results };
+  }
+  runAll().catch((e) => (window.__result = { error: String(e), renderer }));
+</script>
