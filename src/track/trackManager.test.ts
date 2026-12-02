@@ -395,3 +395,79 @@ describe('TrackManager: trails', () => {
     expect(restTrail(15).some((p) => p.gap === true)).toBe(false);
   });
 });
+
+describe('TrackManager: ROI blob updates', () => {
+  /** A ball that moves right 20 px per frame, then turns downward at frame 12 (no gravity). */
+  function truthAt(i: number): { x: number; y: number } {
+    return i <= 12 ? { x: 100 + 20 * i, y: 300 } : { x: 340, y: 300 + 20 * (i - 12) };
+  }
+
+  function run(lateDetections: boolean, blobs: boolean): number {
+    const m = new TrackManager({ filter: { gPxPerS2: 0 }, gatePx: 80 });
+    let worst = 0;
+    for (let i = 0; i < 24; i++) {
+      m.advance(i / 60);
+      if (blobs && i >= 6) {
+        const id = m.tracks.find((t) => t.status === 'active')?.id;
+        if (id !== undefined) m.applyBlob(id, truthAt(i).x, truthAt(i).y);
+      }
+      const j = i - 3; // the detector's answer is 3 frames old
+      if (lateDetections && j >= 0 && j % 2 === 0)
+        m.ingest(j / 60, [det(truthAt(j).x, truthAt(j).y)]);
+      const t = m.tracks.find((x) => x.status === 'active');
+      if (t !== undefined && i >= 16) {
+        worst = Math.max(worst, Math.hypot(t.xPx - truthAt(i).x, t.yPx - truthAt(i).y));
+      }
+    }
+    return worst;
+  }
+
+  it('a track with a blob every frame follows a turn that the detector alone is late for', () => {
+    expect(run(true, true)).toBeLessThan(5);
+    expect(run(true, false)).toBeGreaterThan(run(true, true));
+  });
+
+  it('a late detection replays the per-frame blob updates made since its frame', () => {
+    // A ball that speeds up steadily (1 px/frame²): too small to restart the filter, but the
+    // model does not know it. If each late detection dropped the blob updates made since its
+    // frame, the ring would be pulled back to the old path, 3 frames behind.
+    const at = (i: number): number => 100 + 5 * i + 0.5 * i * i;
+    const m = new TrackManager({ filter: { gPxPerS2: 0, accelSigmaPxPerS2: 4000 } });
+    let worst = 0;
+    for (let i = 0; i < 40; i++) {
+      m.advance(i / 60);
+      const id = m.tracks.find((t) => t.status === 'active')?.id;
+      if (id !== undefined) m.applyBlob(id, at(i), 300);
+      const j = i - 3;
+      if (j >= 0 && j % 2 === 0) m.ingest(j / 60, [det(at(j), 300)]);
+      const t = m.tracks.find((x) => x.status === 'active');
+      if (t !== undefined && i >= 20) worst = Math.max(worst, Math.abs(t.xPx - at(i)));
+    }
+    expect(worst).toBeLessThan(2);
+  });
+
+  it('ignores a blob for a track that is not active', () => {
+    const m = new TrackManager();
+    m.advance(0);
+    expect(() => {
+      m.applyBlob(99, 10, 10);
+    }).not.toThrow();
+    expect(m.tracks).toHaveLength(0);
+  });
+
+  it('a track that only gets blobs is not dropped as coasting', () => {
+    const m = new TrackManager({ filter: { gPxPerS2: 0 }, maxCoastSec: 0.2 });
+    for (let i = 0; i < 4; i++) {
+      m.advance(i / 60);
+      m.ingest(i / 60, [det(100 + 5 * i, 300)]);
+    }
+    const id = m.tracks[0]?.id ?? -1;
+    expect(id).toBeGreaterThan(0);
+    for (let i = 4; i < 40; i++) {
+      m.advance(i / 60);
+      m.applyBlob(id, 100 + 5 * i, 300);
+    }
+    expect(m.tracks.map((t) => t.status)).toEqual(['active']);
+    expect(m.tracks[0]?.coastSec).toBeLessThan(0.05);
+  });
+});

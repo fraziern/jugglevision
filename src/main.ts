@@ -2,12 +2,14 @@ import { CameraSource } from './capture/cameraSource';
 import { FrameScheduler } from './capture/frameScheduler';
 import { LoadSupersededError, type FrameSource, type VideoInfo } from './capture/frameSource';
 import { FrameStats } from './capture/frameStats';
+import { RoiSampler } from './capture/roiSampler';
 import { VideoFileSource } from './capture/videoFileSource';
 import { WorkerDetector } from './detect/workerDetector';
 import { DetectionController } from './ui/detectionController';
 import { availableModels } from './detect/models';
 import { drawDetections } from './ui/detectionOverlay';
 import { drawTracks } from './ui/trackOverlay';
+import { refineWithRoi } from './track/roiRefiner';
 import { TrackManager, trackerOptionsForFrame } from './track/trackManager';
 import { Hud } from './ui/hud';
 import { Ema } from './util/ema';
@@ -45,6 +47,13 @@ controls.onScrubChange = (scrubbing) => {
 const frameStats = new FrameStats();
 let tracker = new TrackManager();
 let trackerHeightPx = 0;
+const roiSampler = new RoiSampler();
+/** Main-thread ms per frame spent on tracking: advance, the ROI step and the detector results. */
+const trackerMs = new Ema(0.1);
+/** Share of the ROI searches that found their ball. */
+const roiHitRate = new Ema(0.1);
+/** Time spent in `tracker.ingest` since the last frame, added to that frame's tracker ms. */
+let ingestMs = 0;
 const hud = new Hud(byId('hud', HTMLPreElement));
 const detection = new DetectionController(
   {
@@ -80,7 +89,11 @@ videoCanvas.addOverlay((ctx, view) => {
 });
 detection.onResult = () => {
   const tSec = detection.latestMediaTimeSec;
-  if (tSec !== null) tracker.ingest(tSec, detection.ballDetections);
+  if (tSec !== null) {
+    const startMs = performance.now();
+    tracker.ingest(tSec, detection.ballDetections);
+    ingestMs += performance.now() - startMs;
+  }
   // A paused frame isn't redrawn by the frame loop, so show its boxes now.
   if (activeSource?.video.paused === true) videoCanvas.draw();
 };
@@ -113,7 +126,12 @@ scheduler.onFrame((frame) => {
       firstId: tracker.nextTrackId,
     });
   }
+  const trackStartMs = performance.now();
   tracker.advance(frame.mediaTimeSec);
+  const roi = refineWithRoi(tracker, roiSampler);
+  if (roi.requested > 0) roiHitRate.add(roi.found / roi.requested);
+  trackerMs.add(performance.now() - trackStartMs + ingestMs);
+  ingestMs = 0;
   if (activeSource !== null) {
     detection.onFrame(activeSource.video, frame.mediaTimeSec, frame.discontinuity);
   }
@@ -141,6 +159,11 @@ function updateHud(mediaTimeSec: number, frameIndex: number | null): void {
   const live = all.filter((t) => t.status === 'active');
   const held = all.filter((t) => t.status === 'dormant');
   hud.set('tracks', `${String(live.length)} active, ${String(held.length)} held`);
+  hud.set('tracker', Number.isNaN(trackerMs.value) ? '–' : `${trackerMs.value.toFixed(2)} ms`);
+  hud.set(
+    'color search',
+    Number.isNaN(roiHitRate.value) ? '–' : `${(100 * roiHitRate.value).toFixed(0)}% found`,
+  );
   for (const [label, value] of detection.hudLines()) hud.set(label, value);
 }
 
@@ -192,6 +215,9 @@ function deactivate(): void {
   activeSource = null;
   frameStats.reset();
   frameCpuMs.reset();
+  trackerMs.reset();
+  roiHitRate.reset();
+  roiSampler.attach(null);
   detection.clearResults();
   tracker.reset();
   hud.clear();
@@ -208,6 +234,7 @@ async function activate(source: FrameSource, start: () => Promise<VideoInfo>): P
     if (activeSource !== source) return; // switched away while starting
     if (source.kind === 'file') controls.attach(source.video); // a camera can't seek or pause
     videoCanvas.attach(source.video);
+    roiSampler.attach(source.video);
     listenToVideo(source.video);
     scheduler.start(source.video);
     // A paused clip presents no new frame, so fill the HUD now rather than on the next play.

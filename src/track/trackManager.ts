@@ -21,6 +21,20 @@ import { ColorLearner } from './color';
 import type { ColorSample } from '../detect/types';
 import { GravityKalman, type GravityKalmanOptions, type KalmanSnapshot } from './gravityKalman';
 
+/** Where a track wants the ROI blob finder to look (see `TrackManager.roiRequests`). */
+export interface RoiRequest {
+  id: number;
+  /** The filter's position at the current frame: the center of the region. */
+  xPx: number;
+  yPx: number;
+  /** Half the side of the region to read. */
+  halfPx: number;
+  /** Radius of the ball-sized window for `findBlob`. */
+  windowRadiusPx: number;
+  /** The track's learned hue. */
+  hueDeg: number;
+}
+
 export type TrackStatus = 'tentative' | 'active' | 'dormant';
 
 export interface TrackManagerOptions {
@@ -60,6 +74,8 @@ export interface TrackManagerOptions {
   holdWindowSec?: number;
   /** Seconds of positions kept in a track's trail. Default 1 s. */
   trailSec?: number;
+  /** Std. dev. of a position found by the ROI blob finder (SPEC 2.5). Default 3 px (720 px high frame). */
+  roiSigmaPx?: number;
   /** Options of every track's filter. */
   filter?: GravityKalmanOptions;
 }
@@ -104,11 +120,15 @@ interface InternalTrack {
   /** Learns the LED color from the boxes matched to this track. */
   color: ColorLearner;
   /** The filter state at each recent frame, to apply a late detection at its own time. */
-  history: { tSec: number; snap: KalmanSnapshot }[];
+  history: { tSec: number; snap: KalmanSnapshot; meas?: { xPx: number; yPx: number } }[];
   /** Time the filter state is at. */
   tSec: number;
   /** Time of the last matched detection (frozen state's time when dormant). */
   lastHitSec: number;
+  /** Time of the last position found by the ROI blob finder (SPEC 2.5); -Infinity if none. */
+  lastBlobSec: number;
+  /** Size of the ball in the frame: a running average of its matched boxes' longer side. */
+  sizePx: number;
   hits: number;
   missedRounds: number;
   trail: TrailPoint[];
@@ -121,9 +141,17 @@ interface InternalTrack {
   /** Matched rounds since the filter last restarted: its velocity is unknown at first, so the
    * prediction is poor and a large miss then does not mean the model broke. */
   sinceRestart: number;
+  /** The last measurement, a matched detection or a blob: where a restart guesses velocity from. */
+  lastMeasSec: number;
+  lastMeasXPx: number;
+  lastMeasYPx: number;
   /** Last matched detection. */
   lastXPx: number;
   lastYPx: number;
+}
+
+function boxSizePx(d: Detection): number {
+  return Math.max(d.box.x2 - d.box.x1, d.box.y2 - d.box.y1);
 }
 
 function centerOf(d: Detection): { xPx: number; yPx: number } {
@@ -149,6 +177,7 @@ export class TrackManager {
   private readonly holdWindowSec: number;
   private readonly resetRadiusPx: number;
   private readonly trailBreakPx: number;
+  private readonly roiSigmaPx: number;
   private readonly filterOptions: GravityKalmanOptions;
   private tracks_: InternalTrack[] = [];
   private nowSec = Number.NEGATIVE_INFINITY;
@@ -174,6 +203,7 @@ export class TrackManager {
     this.holdWindowSec = opts.holdWindowSec ?? 0.15;
     this.resetRadiusPx = opts.resetRadiusPx ?? 12;
     this.trailBreakPx = opts.trailBreakPx ?? 100;
+    this.roiSigmaPx = opts.roiSigmaPx ?? 3;
     this.filterOptions = opts.filter ?? {};
     for (const [name, value] of [
       ['gatePx', this.gatePx],
@@ -186,6 +216,7 @@ export class TrackManager {
       ['holdRadiusPx', this.holdRadiusPx],
       ['holdWindowSec', this.holdWindowSec],
       ['resetRadiusPx', this.resetRadiusPx],
+      ['roiSigmaPx', this.roiSigmaPx],
     ] as const) {
       if (!(value > 0) || !Number.isFinite(value)) throw new RangeError(`${name} must be positive`);
     }
@@ -222,7 +253,8 @@ export class TrackManager {
         }
         // No detection for too long (the detector stalled or lost the ball): a model that
         // keeps falling under gravity is no longer a guess worth showing.
-        if (tSec - t.lastHitSec > this.maxCoastSec) t.status = t.held ? 'dormant' : 'dead';
+        if (tSec - Math.max(t.lastHitSec, t.lastBlobSec) > this.maxCoastSec)
+          t.status = t.held ? 'dormant' : 'dead';
       }
       const s = t.kf.state;
       t.trail.push(
@@ -234,6 +266,57 @@ export class TrackManager {
       }
     }
     this.tracks_ = this.tracks_.filter((t) => t.status !== 'dead');
+  }
+
+  /**
+   * Where each track wants a look at the current frame (SPEC 2.5): the tracks that are flying and
+   * know their color. Search the pixels there with `findBlob`, then report with `applyBlob`.
+   */
+  roiRequests(): RoiRequest[] {
+    const requests: RoiRequest[] = [];
+    for (const t of this.tracks_) {
+      const color = t.color.signature;
+      if (t.status !== 'active' || t.held || color === null || t.color.samples < 3) continue;
+      const sigma = t.kf.positionSigmaPx;
+      const marginPx = Math.max(0.5 * t.sizePx, 4 * Math.max(sigma.x, sigma.y));
+      const s = t.kf.state;
+      requests.push({
+        id: t.id,
+        xPx: s.xPx,
+        yPx: s.yPx,
+        halfPx: Math.min(0.5 * t.sizePx + marginPx, 2.5 * t.sizePx),
+        windowRadiusPx: Math.max(6, 0.6 * t.sizePx),
+        hueDeg: color.hueDeg,
+      });
+    }
+    return requests;
+  }
+
+  /** The ball of track `id` was found at this position in the current frame: correct the filter. */
+  applyBlob(id: number, xPx: number, yPx: number): void {
+    const t = this.tracks_.find((x) => x.id === id && x.status === 'active');
+    if (t === undefined) return;
+    const at = t.kf.state;
+    if (t.sinceRestart >= 3 && Math.hypot(xPx - at.xPx, yPx - at.yPx) > this.resetRadiusPx) {
+      // The ball left the model's path (a throw, a catch): do not wait for a detection to say so.
+      this.restartFilter(t, xPx, yPx, 0);
+      t.recent = [];
+      t.held = false;
+      t.sinceRestart = 0;
+    } else {
+      t.kf.update(xPx, yPx, this.roiSigmaPx);
+      t.sinceRestart++;
+      const last = t.history[t.history.length - 1];
+      if (last !== undefined && Math.abs(last.tSec - this.nowSec) < 1e-9) {
+        last.snap = t.kf.snapshot(); // a late detection replays from here, with this update in it
+        last.meas = { xPx, yPx };
+      }
+    }
+    t.lastBlobSec = this.nowSec;
+    t.lastMeasSec = this.nowSec;
+    t.lastMeasXPx = xPx;
+    t.lastMeasYPx = yPx;
+    this.setTrailPoint(t, this.nowSec);
   }
 
   /** One detector round for the frame at `detTSec` (≤ the current time). */
@@ -274,6 +357,7 @@ export class TrackManager {
       matchedTrack.add(ti);
       matchedPoint.add(pi);
       this.hit(t, p.xPx, p.yPx, p.d.classId, lagSec);
+      t.sizePx += 0.3 * (boxSizePx(p.d) - t.sizePx);
       if (p.d.color !== undefined) t.color.add(p.d.color);
     }
 
@@ -335,7 +419,7 @@ export class TrackManager {
         const size = Math.max(p.d.box.x2 - p.d.box.x1, p.d.box.y2 - p.d.box.y1);
         if (born.some((b) => Math.hypot(p.xPx - b.xPx, p.yPx - b.yPx) < 0.5 * size)) return;
         born.push({ xPx: p.xPx, yPx: p.yPx });
-        this.birth(p.xPx, p.yPx, p.d.classId, detTSec, lagSec, p.d.color);
+        this.birth(p.xPx, p.yPx, p.d.classId, detTSec, lagSec, p.d.color, boxSizePx(p.d));
       });
 
     this.tracks_ = this.tracks_.filter(
@@ -384,6 +468,9 @@ export class TrackManager {
     t.missedRounds = 0;
     t.classId = classId;
     t.lastHitSec = this.nowSec - lagSec;
+    t.lastMeasSec = t.lastHitSec;
+    t.lastMeasXPx = xPx;
+    t.lastMeasYPx = yPx;
     t.lastXPx = xPx;
     t.lastYPx = yPx;
     this.updateHeld(t, xPx, yPx);
@@ -404,13 +491,13 @@ export class TrackManager {
   private restartFilter(t: InternalTrack, xPx: number, yPx: number, lagSec: number): void {
     t.history = []; // snapshots from before the restart no longer describe this filter
     const before = t.kf.state;
-    const dtSec = this.nowSec - lagSec - t.lastHitSec;
+    const dtSec = this.nowSec - lagSec - t.lastMeasSec;
     if (dtSec > 0 && dtSec <= 0.15) {
       t.kf.init(
         xPx,
         yPx,
-        (xPx - t.lastXPx) / dtSec,
-        (yPx - t.lastYPx) / dtSec,
+        (xPx - t.lastMeasXPx) / dtSec,
+        (yPx - t.lastMeasYPx) / dtSec,
         this.restartVelocitySigmaPxPerS,
       );
     } else {
@@ -461,6 +548,7 @@ export class TrackManager {
       if (h === undefined) continue;
       t.kf.predict(h.tSec - at, !t.held);
       at = h.tSec;
+      if (h.meas !== undefined) t.kf.update(h.meas.xPx, h.meas.yPx, this.roiSigmaPx); // keep the per-frame ROI updates
       h.snap = t.kf.snapshot();
       this.setTrailPoint(t, h.tSec);
     }
@@ -525,6 +613,7 @@ export class TrackManager {
     detTSec: number,
     lagSec: number,
     color: ColorSample | undefined,
+    sizePx: number,
   ): void {
     const kf = new GravityKalman(this.filterOptions);
     kf.init(xPx, yPx);
@@ -538,6 +627,8 @@ export class TrackManager {
       kf,
       tSec: this.nowSec,
       lastHitSec: detTSec,
+      lastBlobSec: Number.NEGATIVE_INFINITY,
+      sizePx,
       hits: 1,
       missedRounds: 0,
       trail: [],
@@ -547,6 +638,9 @@ export class TrackManager {
       color: learner,
       held: false,
       sinceRestart: 0,
+      lastMeasSec: detTSec,
+      lastMeasXPx: xPx,
+      lastMeasYPx: yPx,
       lastXPx: xPx,
       lastYPx: yPx,
     });
@@ -563,7 +657,7 @@ function toView(t: InternalTrack, nowSec: number): Track {
     yPx: s.yPx,
     vxPxPerS: s.vxPxPerS,
     vyPxPerS: s.vyPxPerS,
-    coastSec: Math.max(0, nowSec - t.lastHitSec),
+    coastSec: Math.max(0, nowSec - Math.max(t.lastHitSec, t.lastBlobSec)),
     color: t.color.signature,
     sinceRestart: t.sinceRestart,
     hits: t.hits,
@@ -588,6 +682,7 @@ export function trackerOptionsForFrame(heightPx: number): TrackManagerOptions {
     dormantGatePx: 80 * s,
     resetRadiusPx: 12 * s,
     trailBreakPx: 100 * s,
+    roiSigmaPx: 3 * s,
     holdRadiusPx: 5 * s,
     heldSpeedPxPerS: 150 * s,
     minBirthScore: 0.7,

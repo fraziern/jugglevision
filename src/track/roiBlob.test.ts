@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest';
+import { findBlob, type RoiImage } from './roiBlob';
+
+/** A dark image with round glows: [x, y, r, g, b] each, a white core in the middle. */
+function scene(
+  widthPx: number,
+  heightPx: number,
+  balls: [number, number, number, number, number][],
+  originXPx = 0,
+  originYPx = 0,
+): RoiImage {
+  const rgba = new Uint8ClampedArray(widthPx * heightPx * 4);
+  for (let i = 0; i < widthPx * heightPx; i++) {
+    rgba.set([20, 20, 20, 255], i * 4); // dark gray background
+  }
+  for (const [bx, by, r, g, b] of balls) {
+    for (let y = 0; y < heightPx; y++) {
+      for (let x = 0; x < widthPx; x++) {
+        const d = Math.hypot(x - (bx - originXPx), y - (by - originYPx));
+        const i = (y * widthPx + x) * 4;
+        if (d <= 3)
+          rgba.set([255, 255, 255, 255], i); // white-hot core
+        else if (d <= 9) rgba.set([r, g, b, 255], i); // colored glow
+      }
+    }
+  }
+  return { rgba, widthPx, heightPx, originXPx, originYPx };
+}
+
+const green = { hueDeg: 120 };
+
+describe('findBlob', () => {
+  it('finds the center of a ball from a prediction a few pixels off', () => {
+    const img = scene(100, 100, [[50.4, 40.2, 0, 230, 0]]);
+    const blob = findBlob(img, green, 58, 46);
+    expect(blob).not.toBeNull();
+    expect(blob?.xPx).toBeCloseTo(50.4, 0);
+    expect(blob?.yPx).toBeCloseTo(40.2, 0);
+  });
+
+  it('reports frame coordinates when the image is a piece of the frame', () => {
+    const img = scene(80, 80, [[1000, 500, 0, 230, 0]], 960, 460);
+    const blob = findBlob(img, green, 1006, 505);
+    expect(blob?.xPx).toBeCloseTo(1000, 0);
+    expect(blob?.yPx).toBeCloseTo(500, 0);
+  });
+
+  it('is null when nothing of that color is there', () => {
+    const img = scene(100, 100, [[50, 50, 230, 0, 0]]); // a red ball
+    expect(findBlob(img, green, 50, 50)).toBeNull();
+  });
+
+  it('ignores the white core and a dim background', () => {
+    const img = scene(60, 60, []);
+    expect(findBlob(img, green, 30, 30)).toBeNull();
+  });
+
+  it('stays on the ball nearest the prediction, not a same-colored one at the edge', () => {
+    const img = scene(200, 100, [
+      [60, 50, 0, 230, 0],
+      [150, 50, 0, 230, 0],
+    ]);
+    const near = findBlob(img, green, 62, 52);
+    expect(near?.xPx).toBeGreaterThan(55);
+    expect(near?.xPx).toBeLessThan(66);
+  });
+
+  it('a neighbor of a different hue does not move it', () => {
+    const img = scene(120, 100, [
+      [50, 50, 0, 230, 0],
+      [75, 50, 0, 80, 230], // a blue ball next to it
+    ]);
+    const blob = findBlob(img, green, 50, 50);
+    expect(blob?.xPx).toBeCloseTo(50, 0);
+  });
+
+  it('handles hue across the 0°/360° wrap', () => {
+    const img = scene(100, 100, [[50, 50, 230, 0, 20]]); // red, hue ≈ 355°
+    const blob = findBlob(img, { hueDeg: 5 }, 52, 48);
+    expect(blob?.xPx).toBeCloseTo(50, 0);
+  });
+
+  it('works at the edge of the image', () => {
+    const img = scene(60, 60, [[4, 30, 0, 230, 0]]);
+    const blob = findBlob(img, green, 8, 30, { minPixels: 4 });
+    expect(blob).not.toBeNull();
+  });
+});
