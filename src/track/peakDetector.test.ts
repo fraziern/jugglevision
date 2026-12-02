@@ -97,7 +97,12 @@ describe('fitApex', () => {
   it('refuses too few points, no time span, and non-positive gravity', () => {
     const p = { tSec: 0, xPx: 0, yPx: 0 };
     expect(fitApex([p, p, p], gPxPerS2)).toBeNull();
-    expect(fitApex(Array(8).fill(p), gPxPerS2)).toBeNull();
+    expect(
+      fitApex(
+        Array.from({ length: 8 }, () => p),
+        gPxPerS2,
+      ),
+    ).toBeNull();
     const pts = Array.from({ length: 8 }, (_, i) => ({ tSec: i / fps, xPx: 0, yPx: i }));
     expect(fitApex(pts, 0)).toBeNull();
     expect(fitApex(pts, -5)).toBeNull();
@@ -149,7 +154,7 @@ describe('PeakDetector: one flight', () => {
     expect(peaks).toHaveLength(0);
   });
 
-  it('does not report a held ball, a dormant or unconfirmed track, or a bad fit', () => {
+  it('does not report a ball at rest, a dormant or unconfirmed track, or a bad fit', () => {
     const still: TrailPoint[] = Array.from({ length: 40 }, (_, i) => ({
       tSec: i / fps,
       xPx: 300,
@@ -170,24 +175,23 @@ describe('PeakDetector: one flight', () => {
     }
   });
 
-  it('does not report across a gap: a throw or catch inside the window is not one parabola', () => {
+  it('a restart gap limits the fit to the points after it', () => {
+    // A perfect flight whose filter "restarted" (gap) at frame 15. The apex is at frame 25.2 and
+    // is reported at frame 26, so only frames 15–26 (12 points) may be used; a 0.4 s window would
+    // otherwise reach back to frame 2 and use 24.
     const detector = new PeakDetector();
     const peaks: Peak[] = [];
     const trail: TrailPoint[] = [];
-    // The ball rises and falls, but the filter restarts (gap) every 3 frames with a jump.
     for (let i = 0; i < 40; i++) {
       const t = i / fps;
-      const p = flight(t);
-      const jump = i % 3 === 0 ? 40 : 0;
-      trail.push({
-        tSec: t,
-        xPx: p.xPx + jump,
-        yPx: p.yPx + jump,
-        ...(i % 3 === 0 ? { gap: true } : {}),
-      });
+      trail.push({ tSec: t, ...flight(t), ...(i === 0 || i === 15 ? { gap: true } : {}) });
       peaks.push(...detector.update(t, [track(1, [...trail])], gPxPerS2));
     }
-    expect(peaks).toHaveLength(0);
+    expect(peaks).toHaveLength(1);
+    expect(peaks[0]?.tSec).toBeCloseTo(0.42, 6);
+    expect(peaks[0]?.samples).toBeLessThanOrEqual(12);
+    // Without the gap the longest window is used.
+    expect(runFlight(0, 1)[0]?.samples).toBeGreaterThan(12);
   });
 
   it('reports a second peak for a second throw of the same track', () => {
@@ -210,24 +214,90 @@ describe('PeakDetector: one flight', () => {
     ]);
   });
 
-  it('forgets a track that disappears, and reset forgets all', () => {
+  /** The rising half of a flight up to frame `upTo`, then updates for frames `upTo + 1`…`to`. */
+  function risingThenApex(
+    detector: PeakDetector,
+    midway: (detector: PeakDetector) => void,
+  ): Peak[] {
+    const peaks: Peak[] = [];
+    const trail: TrailPoint[] = [];
+    for (let i = 0; i <= 28; i++) {
+      const t = i / fps;
+      trail.push({ tSec: t, ...flight(t), ...(i === 0 ? { gap: true } : {}) });
+      if (i === 24) midway(detector); // armed by now (the apex is at frame 25.2)
+      peaks.push(...detector.update(t, [track(1, [...trail])], gPxPerS2));
+    }
+    return peaks;
+  }
+
+  it('reset forgets that a track was rising: its apex is then not reported', () => {
+    expect(risingThenApex(new PeakDetector(), () => undefined)).toHaveLength(1);
+    expect(
+      risingThenApex(new PeakDetector(), (d) => {
+        d.reset();
+      }),
+    ).toHaveLength(0);
+  });
+
+  it('time going backwards (an unannounced seek) resets it', () => {
+    const peaks = risingThenApex(new PeakDetector(), (d) => {
+      // The clock jumps back while the track is still there (no fit yet, so its state would stay).
+      d.update(0, [track(1, [{ tSec: 0, xPx: 0, yPx: 0 }])], gPxPerS2);
+    });
+    // The rising state from before the jump is gone, so the apex that follows is not reported.
+    expect(peaks).toHaveLength(0);
+  });
+
+  it('the same frame time twice reports a peak once', () => {
     const detector = new PeakDetector();
     const trail: TrailPoint[] = [];
-    for (let i = 0; i < 12; i++) {
-      trail.push({ tSec: i / fps, ...flight(i / fps), ...(i === 0 ? { gap: true } : {}) });
-      detector.update(i / fps, [track(1, [...trail])], gPxPerS2);
-    }
-    detector.update(12 / fps, [], gPxPerS2); // gone: its "seen rising" is forgotten
-    detector.reset();
-    // Only the falling half from here on: nothing may be reported.
-    const late: TrailPoint[] = [];
     const peaks: Peak[] = [];
-    for (let i = 0; i < 30; i++) {
-      const t = 0.5 + i / fps;
-      late.push({ tSec: t, ...flight(t), ...(i === 0 ? { gap: true } : {}) });
-      peaks.push(...detector.update(t, [track(1, [...late])], gPxPerS2));
+    for (let i = 0; i <= 30; i++) {
+      const t = i / fps;
+      trail.push({ tSec: t, ...flight(t), ...(i === 0 ? { gap: true } : {}) });
+      peaks.push(...detector.update(t, [track(1, [...trail])], gPxPerS2));
+      peaks.push(...detector.update(t, [track(1, [...trail])], gPxPerS2));
     }
-    expect(peaks).toEqual([]);
+    expect(peaks).toHaveLength(1);
+  });
+
+  it('a coasting track whose trail has stopped is not fitted', () => {
+    const detector = new PeakDetector();
+    const trail: TrailPoint[] = [];
+    const peaks: Peak[] = [];
+    // The trail stops at frame 20 (the tracker has not seen the ball for a while); the frames
+    // keep coming. Its old points would put the apex at 0.42 s and report it at 0.5 s.
+    for (let i = 0; i <= 20; i++) {
+      trail.push({ tSec: i / fps, ...flight(i / fps), ...(i === 0 ? { gap: true } : {}) });
+      peaks.push(...detector.update(i / fps, [track(1, [...trail])], gPxPerS2));
+    }
+    for (let i = 21; i <= 40; i++)
+      peaks.push(...detector.update(i / fps, [track(1, [...trail])], gPxPerS2));
+    expect(peaks).toHaveLength(0);
+  });
+
+  it('a track reports at most one peak per minPeakGapSec', () => {
+    const run = (opts: { minPeakGapSec?: number }): number => {
+      const detector = new PeakDetector(opts);
+      const peaks: Peak[] = [];
+      const trail: TrailPoint[] = [];
+      // First throw: apex at 0.42 s. Second throw leaves at 0.6 s with its apex 0.2 s later (0.8 s):
+      // two apexes 0.38 s apart on one track.
+      for (let i = 0; i < 60; i++) {
+        const t = i / fps;
+        const second = t >= 0.6;
+        const p = second ? flight(t - 0.6, { apexAtSec: 0.2, y0: 600 }) : flight(t);
+        trail.push({
+          tSec: t,
+          ...p,
+          ...(i === 0 || Math.abs(t - 0.6) < 1e-9 ? { gap: true } : {}),
+        });
+        peaks.push(...detector.update(t, [track(1, [...trail])], gPxPerS2));
+      }
+      return peaks.length;
+    };
+    expect(run({})).toBe(2);
+    expect(run({ minPeakGapSec: 0.5 })).toBe(1);
   });
 
   it('validates its options', () => {
@@ -235,6 +305,8 @@ describe('PeakDetector: one flight', () => {
     expect(() => new PeakDetector({ windowsSec: [0.3, -1] })).toThrow(RangeError);
     expect(() => new PeakDetector({ maxRmsPx: 0 })).toThrow(RangeError);
     expect(() => new PeakDetector({ minSamples: Number.NaN })).toThrow(RangeError);
+    expect(() => new PeakDetector({ maxTrailAgeSec: 0 })).toThrow(RangeError);
+    expect(() => new PeakDetector({ minPeakGapSec: -1 })).toThrow(RangeError);
     expect(() => new PeakDetector().update(Number.NaN, [], gPxPerS2)).toThrow(RangeError);
     expect(peakOptionsForFrame(1080).maxRmsPx).toBeCloseTo(6);
     expect(() => peakOptionsForFrame(0)).toThrow(RangeError);

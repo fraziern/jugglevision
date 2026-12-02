@@ -47,6 +47,14 @@ export interface PeakDetectorOptions {
   rearmAfterSec?: number;
   /** A fitted apex older than this at the time it would be reported is dropped, not reported. Default 0.25 s. */
   maxStaleSec?: number;
+  /**
+   * A track whose newest trail point is older than this is not fitted: the tracker stops extending
+   * the trail of a track it has not seen for a while, and its old points say nothing about where
+   * the ball is now. Default 0.1 s.
+   */
+  maxTrailAgeSec?: number;
+  /** A track reports at most one peak per this many seconds (a throw takes much longer). Default 0.3 s. */
+  minPeakGapSec?: number;
 }
 
 export interface ApexFit {
@@ -119,6 +127,8 @@ interface TrackState {
   rearmOk: boolean;
   /** Last time a clean fit existed. */
   lastFitSec: number;
+  /** Apex time of the last peak reported. */
+  lastPeakSec: number;
 }
 
 /** Options for a frame of the given height: the pixel residual limit scales with it. */
@@ -134,6 +144,9 @@ export class PeakDetector {
   private readonly risingMarginSec: number;
   private readonly rearmAfterSec: number;
   private readonly maxStaleSec: number;
+  private readonly maxTrailAgeSec: number;
+  private readonly minPeakGapSec: number;
+  private lastNowSec = Number.NEGATIVE_INFINITY;
   private states = new Map<number, TrackState>();
 
   constructor(opts: PeakDetectorOptions = {}) {
@@ -143,6 +156,8 @@ export class PeakDetector {
     this.risingMarginSec = opts.risingMarginSec ?? 0.025;
     this.rearmAfterSec = opts.rearmAfterSec ?? 0.15;
     this.maxStaleSec = opts.maxStaleSec ?? 0.25;
+    this.maxTrailAgeSec = opts.maxTrailAgeSec ?? 0.1;
+    this.minPeakGapSec = opts.minPeakGapSec ?? 0.3;
     if (this.windowsSec.length === 0 || this.windowsSec.some((w) => !(w > 0)))
       throw new RangeError('windowsSec must be a non-empty list of positive numbers');
     for (const [name, value] of [
@@ -151,6 +166,8 @@ export class PeakDetector {
       ['risingMarginSec', this.risingMarginSec],
       ['rearmAfterSec', this.rearmAfterSec],
       ['maxStaleSec', this.maxStaleSec],
+      ['maxTrailAgeSec', this.maxTrailAgeSec],
+      ['minPeakGapSec', this.minPeakGapSec],
     ] as const) {
       if (!(value > 0) || !Number.isFinite(value)) throw new RangeError(`${name} must be positive`);
     }
@@ -159,15 +176,19 @@ export class PeakDetector {
   /** Forget every track (a seek, a source switch). */
   reset(): void {
     this.states = new Map();
+    this.lastNowSec = Number.NEGATIVE_INFINITY;
   }
 
   /**
    * One frame: `tNowSec` is the frame's time (the tracks have been advanced to it) and
    * `gPxPerS2` the tracker's learned gravity. Returns the peaks that have just been completed,
-   * oldest first (usually none).
+   * oldest first (usually none). Time going backwards (a seek the caller did not announce)
+   * resets the detector, as it does the tracker.
    */
   update(tNowSec: number, tracks: readonly Track[], gPxPerS2: number): Peak[] {
     if (!Number.isFinite(tNowSec)) throw new RangeError('tNowSec must be finite');
+    if (tNowSec < this.lastNowSec) this.reset();
+    this.lastNowSec = tNowSec;
     const peaks: Peak[] = [];
     const seen = new Set<number>();
     for (const track of tracks) {
@@ -179,9 +200,12 @@ export class PeakDetector {
         armed: false,
         rearmOk: true,
         lastFitSec: Number.NEGATIVE_INFINITY,
+        lastPeakSec: Number.NEGATIVE_INFINITY,
       };
       this.states.set(track.id, state);
-      const fit = this.bestFit(track.trail, tNowSec, gPxPerS2);
+      const newest = track.trail[track.trail.length - 1];
+      const stale = newest === undefined || tNowSec - newest.tSec > this.maxTrailAgeSec;
+      const fit = stale ? null : this.bestFit(track.trail, tNowSec, gPxPerS2);
       if (fit === null) {
         if (tNowSec - state.lastFitSec > this.rearmAfterSec) {
           state.armed = false;
@@ -196,7 +220,11 @@ export class PeakDetector {
         if (state.armed) {
           state.armed = false;
           state.rearmOk = false;
-          if (tNowSec - fit.tSec <= this.maxStaleSec) {
+          if (
+            tNowSec - fit.tSec <= this.maxStaleSec &&
+            fit.tSec - state.lastPeakSec >= this.minPeakGapSec
+          ) {
+            state.lastPeakSec = fit.tSec;
             peaks.push({
               trackId: track.id,
               classId: track.classId,
