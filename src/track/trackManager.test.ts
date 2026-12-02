@@ -682,3 +682,23 @@ describe('TrackManager: trail while unseen', () => {
     expect(last?.gap).toBe(true);
   });
 });
+
+describe('TrackManager: a blob far from any possible path', () => {
+  it('is ignored: not a restart, and not a sign that the track is still seen', () => {
+    const m = new TrackManager({ filter: { gPxPerS2: 0 }, coastTrailSec: 10, maxCoastSec: 0.5 });
+    for (let i = 0; i < 12; i++) {
+      m.advance(i / 60);
+      m.ingest(i / 60, [det(100, 300)]); // a 40 px ball
+    }
+    const id = m.tracks[0]?.id ?? -1;
+    m.advance(13 / 60);
+    m.applyBlob(id, 100, 900, 13 / 60); // 600 px away: another thing of the same color
+    expect(m.tracks[0]?.yPx).toBeCloseTo(300, 0);
+    // Nothing else is seen: the track still times out, the far blob did not keep it alive.
+    for (let i = 14; i < 60; i++) {
+      m.advance(i / 60);
+      m.applyBlob(id, 100, 900, i / 60);
+    }
+    expect(m.tracks.filter((t) => t.status === 'active')).toHaveLength(0);
+  });
+});

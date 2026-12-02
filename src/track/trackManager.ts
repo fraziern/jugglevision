@@ -58,6 +58,11 @@ export interface TrackManagerOptions {
   maxCoastSec?: number;
   /** A track unseen for longer than this (s) stops extending its trail: the guess is not drawn. Default 0.2. */
   coastTrailSec?: number;
+  /**
+   * A color-search blob farther than this many ball sizes from the track's predicted path is
+   * ignored: it is another thing of the same color, not a ball that left its path. Default 2.5.
+   */
+  blobReachSizes?: number;
   /** Fastest plausible ball, for the gate of a held ball. Default 2200 px/s (720 px high frame). */
   maxSpeedPxPerS?: number;
   /**
@@ -185,6 +190,7 @@ export class TrackManager {
   private readonly dormantTimeoutSec: number;
   private readonly maxCoastSec: number;
   private readonly coastTrailSec: number;
+  private readonly blobReachSizes: number;
   private readonly maxSpeedPxPerS: number;
   private readonly reachSpeedPxPerS: number;
   private readonly maxFlightSpeedPxPerS: number;
@@ -214,6 +220,7 @@ export class TrackManager {
     this.dormantTimeoutSec = opts.dormantTimeoutSec ?? 5;
     this.maxCoastSec = opts.maxCoastSec ?? 0.5;
     this.coastTrailSec = opts.coastTrailSec ?? 0.2;
+    this.blobReachSizes = opts.blobReachSizes ?? 2.5;
     this.maxSpeedPxPerS = opts.maxSpeedPxPerS ?? 2200;
     this.reachSpeedPxPerS = opts.reachSpeedPxPerS ?? 900;
     this.maxFlightSpeedPxPerS = opts.maxFlightSpeedPxPerS ?? 4300;
@@ -342,7 +349,12 @@ export class TrackManager {
     const lagSec = Math.max(0, this.nowSec - tSec);
     if (!t.history.some((h) => h.tSec <= tSec + 1e-9)) return; // older than the last restart
     const at = t.kf.meanAt(-lagSec, !t.held);
-    if (t.sinceRestart >= 3 && Math.hypot(xPx - at.xPx, yPx - at.yPx) > this.resetRadiusPx) {
+    const offPathPx = Math.hypot(xPx - at.xPx, yPx - at.yPx);
+    // Something of the ball's color far from where it can be (a red cord on the floor, a light on
+    // the shelf) is not the ball. Throws and catches bend the path by a ball or two, not more.
+    const sigma = t.kf.positionSigmaPx;
+    if (offPathPx > this.blobReachSizes * t.sizePx + 4 * Math.max(sigma.x, sigma.y)) return;
+    if (t.sinceRestart >= 3 && offPathPx > this.resetRadiusPx) {
       // The ball left the model's path (a throw, a catch): do not wait for a detection to say so.
       // Waiting for a second blob to confirm was tried and was worse: most far blobs are real.
       // Not if something newer was measured since: the path already has that, and a restart
