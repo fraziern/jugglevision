@@ -31,6 +31,12 @@ export interface KalmanState {
   vyPxPerS: number;
 }
 
+/** Opaque copy of a filter's state. */
+export interface KalmanSnapshot {
+  readonly x: Readonly<Axis>;
+  readonly y: Readonly<Axis>;
+}
+
 /** Mean and 2×2 covariance (symmetric: pp, pv, vv) of one axis. */
 interface Axis {
   pos: number;
@@ -99,11 +105,22 @@ export class GravityKalman {
    * Start (or restart) at a measured position. Velocity is optional; without it the velocity
    * variance is large so the first updates pull it in quickly.
    */
-  init(xPx: number, yPx: number, vxPxPerS?: number, vyPxPerS?: number): void {
+  init(
+    xPx: number,
+    yPx: number,
+    vxPxPerS?: number,
+    vyPxPerS?: number,
+    velocitySigmaPxPerS?: number,
+  ): void {
     requireNumber('xPx', Math.abs(xPx), true);
     requireNumber('yPx', Math.abs(yPx), true);
     const known = vxPxPerS !== undefined && vyPxPerS !== undefined;
-    const vv = known ? this.knownVelVar : this.initialVelVar;
+    const vv =
+      known && velocitySigmaPxPerS !== undefined
+        ? requireNumber('velocitySigmaPxPerS', velocitySigmaPxPerS) ** 2
+        : known
+          ? this.knownVelVar
+          : this.initialVelVar;
     this.x = { pos: xPx, vel: vxPxPerS ?? 0, pp: this.rPx2, pv: 0, vv };
     this.y = { pos: yPx, vel: vyPxPerS ?? 0, pp: this.rPx2, pv: 0, vv };
   }
@@ -127,6 +144,18 @@ export class GravityKalman {
     const r = sigmaPx === undefined ? this.rPx2 : requireNumber('sigmaPx', sigmaPx) ** 2;
     this.x = updateAxis(x, xPx, r);
     this.y = updateAxis(y, yPx, r);
+  }
+
+  /** A copy of the filter state, to go back to (see `restore`). */
+  snapshot(): KalmanSnapshot {
+    const { x, y } = this.require();
+    return { x: { ...x }, y: { ...y } };
+  }
+
+  /** Go back to a state taken with `snapshot`. */
+  restore(snapshot: KalmanSnapshot): void {
+    this.x = { ...snapshot.x };
+    this.y = { ...snapshot.y };
   }
 
   get state(): KalmanState {

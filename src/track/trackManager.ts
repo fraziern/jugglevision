@@ -17,7 +17,7 @@
  */
 import type { Detection } from '../detect/types';
 import { assign } from './hungarian';
-import { GravityKalman, type GravityKalmanOptions } from './gravityKalman';
+import { GravityKalman, type GravityKalmanOptions, type KalmanSnapshot } from './gravityKalman';
 
 export type TrackStatus = 'tentative' | 'active' | 'dormant';
 
@@ -70,6 +70,8 @@ export interface Track {
   readonly yPx: number;
   readonly vxPxPerS: number;
   readonly vyPxPerS: number;
+  /** Matched rounds since the filter last restarted (its velocity is a guess until about 3). */
+  readonly sinceRestart: number;
   /** Detector rounds that matched this track. */
   readonly hits: number;
   /** Rounds missed in a row. */
@@ -85,6 +87,8 @@ interface InternalTrack {
   status: TrackStatus | 'dead';
   classId: number;
   kf: GravityKalman;
+  /** The filter state at each recent frame, to apply a late detection at its own time. */
+  history: { tSec: number; snap: KalmanSnapshot }[];
   /** Time the filter state is at. */
   tSec: number;
   /** Time of the last matched detection (frozen state's time when dormant). */
@@ -182,6 +186,10 @@ export class TrackManager {
       if (t.status !== 'dormant') {
         t.kf.predict(tSec - t.tSec, !t.held);
         t.tSec = tSec;
+        t.history.push({ tSec, snap: t.kf.snapshot() });
+        while (t.history.length > 1 && tSec - (t.history[0]?.tSec ?? tSec) > 0.6) {
+          t.history.shift();
+        }
         // No detection for too long (the detector stalled or lost the ball): a model that
         // keeps falling under gravity is no longer a guess worth showing.
         if (tSec - t.lastHitSec > this.maxCoastSec) t.status = t.held ? 'dormant' : 'dead';
@@ -330,7 +338,7 @@ export class TrackManager {
       t.recent = [];
       t.held = false;
     } else {
-      t.kf.updateDelayed(xPx, yPx, lagSec, undefined, !t.held);
+      this.updateAt(t, xPx, yPx, lagSec);
     }
     t.hits++;
     t.sinceRestart = restarted ? 0 : t.sinceRestart + 1;
@@ -353,13 +361,53 @@ export class TrackManager {
   }
 
   /**
-   * Restart a track's filter on a detection from `lagSec` ago (the motion model just broke, so
-   * its velocity is unknown again), then advance it to now. A velocity guessed from the last
-   * detection was tried and made ID swaps worse.
+   * Restart a track's filter on a detection from `lagSec` ago (the motion model just broke), then
+   * advance it to now. When the last detection was recent, the velocity is guessed from the two
+   * positions (loosely: the motion changed). Without the guess a fresh restart shows the ball's
+   * old position until the next round; it halved the far-from-the-ball frames on the G3 clip.
    */
   private restartFilter(t: InternalTrack, xPx: number, yPx: number, lagSec: number): void {
-    t.kf.init(xPx, yPx);
+    t.history = []; // snapshots from before the restart no longer describe this filter
+    const dtSec = this.nowSec - lagSec - t.lastHitSec;
+    if (dtSec > 0 && dtSec <= 0.15) {
+      t.kf.init(xPx, yPx, (xPx - t.lastXPx) / dtSec, (yPx - t.lastYPx) / dtSec, 400);
+    } else {
+      t.kf.init(xPx, yPx);
+    }
     t.kf.predict(lagSec);
+  }
+
+  /**
+   * Apply a detection from `lagSec` ago: go back to the filter state of that frame, update, and
+   * predict forward again through the frames since, so the track is exact at the current time.
+   */
+  private updateAt(t: InternalTrack, xPx: number, yPx: number, lagSec: number): void {
+    if (lagSec <= 0) {
+      t.kf.update(xPx, yPx);
+      return;
+    }
+    const detSec = this.nowSec - lagSec;
+    let k = -1;
+    t.history.forEach((h, i) => {
+      if (h.tSec <= detSec + 1e-9) k = i;
+    });
+    const base = t.history[k];
+    if (base === undefined) {
+      t.kf.updateDelayed(xPx, yPx, lagSec, undefined, !t.held);
+      return;
+    }
+    t.kf.restore(base.snap);
+    t.kf.predict(Math.max(0, detSec - base.tSec), !t.held);
+    t.kf.update(xPx, yPx);
+    let at = detSec;
+    for (let i = k + 1; i < t.history.length; i++) {
+      const h = t.history[i];
+      if (h === undefined) continue;
+      t.kf.predict(h.tSec - at, !t.held);
+      at = h.tSec;
+      h.snap = t.kf.snapshot();
+    }
+    if (this.nowSec > at) t.kf.predict(this.nowSec - at, !t.held);
   }
 
   private pastDistance(t: InternalTrack, xPx: number, yPx: number, lagSec: number): number {
@@ -414,6 +462,7 @@ export class TrackManager {
       missedRounds: 0,
       trail: [],
       recent: [],
+      history: [],
       held: false,
       sinceRestart: 0,
       lastXPx: xPx,
@@ -433,6 +482,7 @@ function toView(t: InternalTrack, nowSec: number): Track {
     vxPxPerS: s.vxPxPerS,
     vyPxPerS: s.vyPxPerS,
     coastSec: Math.max(0, nowSec - t.lastHitSec),
+    sinceRestart: t.sinceRestart,
     hits: t.hits,
     missedRounds: t.missedRounds,
     trail: t.trail,
