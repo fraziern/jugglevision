@@ -16,7 +16,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "eslint . && prettier --check .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "eval:tracks": "node tools/evalTracks.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
