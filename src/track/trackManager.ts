@@ -374,7 +374,10 @@ export class TrackManager {
         }
         // No detection for too long (the detector stalled or lost the ball): a model that
         // keeps falling under gravity is no longer a guess worth showing.
-        if (tSec - Math.max(t.lastHitSec, t.lastBlobSec) > this.maxCoastSec) {
+        if (
+          t.status !== 'dead' &&
+          tSec - Math.max(t.lastHitSec, t.lastBlobSec) > this.maxCoastSec
+        ) {
           if (!t.held) {
             this.onEvent?.({
               kind: 'death',
@@ -590,7 +593,10 @@ export class TrackManager {
               Math.hypot(v.vxPxPerS, v.vyPxPerS) * Math.max(0, this.nowSec - t.lastHitSec),
             this.maxReachPx,
           );
-          return dist <= reachPx ? dist : Infinity;
+          if (dist > reachPx) return Infinity;
+          // Another ball's color is not this ball coming back, however near it is.
+          const signature = t.color.samples >= 3 ? t.color.signature : null;
+          return Number.isFinite(this.colorCostPx(signature, p.d.color, reachPx)) ? dist : Infinity;
         }),
       ),
     );

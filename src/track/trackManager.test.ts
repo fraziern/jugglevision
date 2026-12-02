@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateCascade, observe } from '../../test/synth/cascade';
-import type { Detection } from '../detect/types';
+import type { ColorSample, Detection } from '../detect/types';
 import { TrackManager, trackerOptionsForFrame } from './trackManager';
 
 const radiusPx = 10;
@@ -754,5 +754,69 @@ describe('TrackManager: a blob far from any possible path', () => {
       m.applyBlob(id, 100, 900, i / 60);
     }
     expect(m.tracks.filter((t) => t.status === 'active')).toHaveLength(0);
+  });
+});
+
+describe('color-aware association', () => {
+  const sample = (hueDeg: number, saturation = 0.9): ColorSample => ({
+    hueDeg,
+    saturation,
+    value: 0.9,
+    pixels: 200,
+  });
+  const colored = (xPx: number, hueDeg: number, saturation = 0.9): Detection => ({
+    ...det(xPx, 300),
+    color: sample(hueDeg, saturation),
+  });
+  /** A track at x = 100 that has learned the given hue. */
+  function learned(hueDeg: number, saturation = 0.9): { m: TrackManager; hits: () => number } {
+    const m = new TrackManager({ filter: { gPxPerS2: 0 } });
+    for (let i = 0; i < 8; i++) {
+      m.advance(i / 60);
+      m.ingest(i / 60, [colored(100, hueDeg, saturation)]);
+    }
+    const id = m.tracks[0]?.id ?? -1;
+    return { m, hits: () => m.tracks.find((t) => t.id === id)?.hits ?? -1 };
+  }
+
+  it('takes a detection of the same hue', () => {
+    const { m, hits } = learned(0);
+    const before = hits();
+    m.advance(8 / 60);
+    m.ingest(8 / 60, [colored(110, 10)]);
+    expect(hits()).toBe(before + 1);
+  });
+
+  it('refuses a detection whose hue is far off, even when it is the only one in the gate', () => {
+    const { m, hits } = learned(0);
+    const before = hits();
+    m.advance(8 / 60);
+    m.ingest(8 / 60, [colored(110, 120)]);
+    expect(hits()).toBe(before);
+  });
+
+  it('measures hue distance around the wheel (355 and 5 are 10 degrees apart)', () => {
+    const { m, hits } = learned(355);
+    const before = hits();
+    m.advance(8 / 60);
+    m.ingest(8 / 60, [colored(110, 5)]);
+    expect(hits()).toBe(before + 1);
+  });
+
+  it('does not judge a white ball (too little saturation) by hue', () => {
+    const { m, hits } = learned(0, 0.2);
+    const before = hits();
+    m.advance(8 / 60);
+    m.ingest(8 / 60, [colored(110, 120, 0.2)]);
+    expect(hits()).toBe(before + 1);
+  });
+
+  it('prefers a farther detection of the right color to a nearer one of a half-wrong color', () => {
+    const { m } = learned(0);
+    m.advance(8 / 60);
+    // 10 px away but 47 degrees off (costs about half the gate) against 30 px away and exact.
+    m.ingest(8 / 60, [colored(110, 47), colored(130, 0)]);
+    const t = m.tracks.find((x) => x.status === 'active');
+    expect(t?.xPx).toBeGreaterThan(120);
   });
 });

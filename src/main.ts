@@ -100,16 +100,23 @@ let loadedClip: VideoInfo | null = null;
 /** Listeners on the active source's <video>; aborted when it changes. */
 let videoListeners: AbortController | null = null;
 
+/** What the track log is of: the camera, or the clip being played. */
+function logName(): string {
+  return activeSource === cameraSource ? 'camera' : (loadedClip?.name ?? 'camera');
+}
+
 byId('save-log-button', HTMLButtonElement).addEventListener('click', () => {
   const heightPx = trackerHeightPx;
   trackLog.note(lastFrameSec, 'saved'); // marks the moment you pressed the button
   const log = trackLog.toJSON({
-    clip: loadedClip?.name ?? 'camera',
+    clip: logName(),
     widthPx: activeSource?.video.videoWidth ?? 0,
     heightPx,
     options: heightPx > 0 ? { ...trackerOptionsForFrame(heightPx), ...devTrackerOptions } : {},
   });
-  const base = (loadedClip?.name ?? 'camera').replace(/\.[^.]+$/, '').replace(/[^\w-]+/g, '_');
+  const base = logName()
+    .replace(/\.[^.]+$/, '')
+    .replace(/[^\w-]+/g, '_');
   downloadTextFile(`track-log-${base}-${lastFrameSec.toFixed(1)}s.json`, JSON.stringify(log));
 });
 videoCanvas.mirrored = mirrorToggle.checked;
@@ -370,6 +377,7 @@ function showSourceError(text: string): void {
 
 sourceSelect.addEventListener('change', () => {
   if (sourceSelect.value === 'camera') {
+    trackLog.clear(); // the log would otherwise still hold the clip's records
     void activate(cameraSource, () => cameraSource.start());
   } else if (loadedClip !== null) {
     const clip = loadedClip;
