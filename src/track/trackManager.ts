@@ -38,6 +38,8 @@ export interface TrackManagerOptions {
   dormantTimeoutSec?: number;
   /** An active or tentative track without a detection for this long is dropped (or goes dormant if held). Default 0.5 s. */
   maxCoastSec?: number;
+  /** Fastest plausible ball, for the gate of a held ball. Default 2200 px/s (720 px high frame). */
+  maxSpeedPxPerS?: number;
   /** Farthest a lost track may re-attach to a detection from where it was last seen. Default 6 × dormantGatePx. */
   maxReachPx?: number;
   /** A track whose detections stay within this radius for `holdWindowSec` is held. Default 5 px. */
@@ -115,6 +117,7 @@ export class TrackManager {
   private readonly heldSpeedPxPerS: number;
   private readonly dormantTimeoutSec: number;
   private readonly maxCoastSec: number;
+  private readonly maxSpeedPxPerS: number;
   private readonly maxReachPx: number;
   private readonly trailSec: number;
   private readonly holdRadiusPx: number;
@@ -136,6 +139,7 @@ export class TrackManager {
       throw new RangeError('maxMissedRounds must be an integer');
     this.dormantTimeoutSec = opts.dormantTimeoutSec ?? 5;
     this.maxCoastSec = opts.maxCoastSec ?? 0.5;
+    this.maxSpeedPxPerS = opts.maxSpeedPxPerS ?? 2200;
     this.maxReachPx = opts.maxReachPx ?? 6 * this.dormantGatePx;
     this.trailSec = opts.trailSec ?? 1;
     this.holdRadiusPx = opts.holdRadiusPx ?? 5;
@@ -195,7 +199,9 @@ export class TrackManager {
   ingest(detTSec: number, detections: readonly Detection[]): void {
     if (!Number.isFinite(detTSec)) throw new RangeError('detTSec must be finite');
     if (this.nowSec === Number.NEGATIVE_INFINITY) this.nowSec = detTSec;
-    if (detTSec > this.nowSec) this.nowSec = detTSec; // a result for a frame not advanced to yet
+    // A result for a frame the tracks were not advanced to (a paused frame, say): catch up first,
+    // or they sit at an older moment than the detections.
+    if (detTSec > this.nowSec) this.advance(detTSec);
     const lagSec = Math.max(0, this.nowSec - detTSec);
     const points = detections.map((d) => ({ d, ...centerOf(d) }));
 
@@ -203,7 +209,15 @@ export class TrackManager {
     const candidates = this.tracks_;
     const cost = candidates.map((t) => {
       const at = t.status === 'dormant' ? t.kf.state : t.kf.meanAt(-lagSec, !t.held);
-      const gate = t.status === 'dormant' ? this.dormantGate(t) : this.gatePx;
+      // A ball resting in a hand may be thrown at any moment: the gate must reach as far as a
+      // fast throw gets since the last round.
+      const sinceHitSec = Math.max(0, this.nowSec - lagSec - t.lastHitSec);
+      const gate =
+        t.status === 'dormant'
+          ? this.dormantGate(t)
+          : t.held
+            ? this.gatePx + this.maxSpeedPxPerS * sinceHitSec
+            : this.gatePx;
       return points.map((p) => {
         const dist = Math.hypot(p.xPx - at.xPx, p.yPx - at.yPx);
         return dist <= gate ? dist : Infinity;
@@ -435,6 +449,7 @@ export function trackerOptionsForFrame(heightPx: number): TrackManagerOptions {
   const s = heightPx / 720;
   return {
     gatePx: 60 * s,
+    maxSpeedPxPerS: 2200 * s,
     dormantGatePx: 80 * s,
     resetRadiusPx: 12 * s,
     holdRadiusPx: 5 * s,

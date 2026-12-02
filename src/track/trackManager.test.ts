@@ -254,3 +254,20 @@ describe('TrackManager: coasting', () => {
     expect(m.tracks.map((x) => x.status)).toEqual(['dormant']);
   });
 });
+
+describe('TrackManager: results ahead of the clock', () => {
+  it('advances the tracks to a detection stamped later than the last advance', () => {
+    const m = new TrackManager();
+    let t = 0;
+    for (let i = 0; i < 6; i++, t += 1 / 60) {
+      m.advance(t);
+      m.ingest(t, [det(100 + 20 * i, 500)]); // 1200 px/s to the right
+    }
+    // The detector reports the frame 3 frames on, which the tracker was never advanced to.
+    const tLater = t + 2 / 60;
+    m.ingest(tLater, [det(100 + 20 * 8, 500)]);
+    expect(m.tracks).toHaveLength(1);
+    expect(m.tracks[0]?.xPx).toBeGreaterThan(240);
+    expect(m.tracks[0]?.status).not.toBe('tentative');
+  });
+});
