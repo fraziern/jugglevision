@@ -78,6 +78,12 @@ every frame         ▼
 - Association: Hungarian matching on predicted position + color similarity (distinct colors per D8 make color a strong ID cue).
 - Track lifecycle: born from detector hits, killed after M frames unmatched; caught/held balls (in hand) are allowed to go "dormant" rather than die.
 
+### 5.2a Literature review (2026-12-02)
+Compared against a research report on real-time ball tracking (TrackNet v1–v4, monocular and stereo 3D, the Ultralytics YOLO + ByteTrack + Kalman guide, SAHI slicing). **No change of architecture**: the pipeline already is the report's recommended one (YOLO, Kalman, physics model) plus a per-frame LED color search it doesn't have. Rejected: TrackNet (one ball, no identity, heavier than YOLO on WebGPU), any 3D or multi-camera method (D2, D10), server-side inference. Borrowed or noted:
+- **ByteTrack-style second pass** (experiment, on branch `experiment/bytetrack-low-score`): keep detector boxes scored 0.1–0.25, match them only to tracks left unmatched by the normal pass with a tighter gate; they never birth a track or restart a filter. Aims at G3's rebirth churn (2.8). Judge per clip with `eval:tracks`, far clips first (D13), and by ring error.
+- **Track-following detector crop** for far clips (D13): only if far-clip recall or center error proves the limit (see 4.3's crop experiment).
+- **Peaks (3.1)**: fit the apex from a least-squares parabola over the measurements near it, with g fixed to the learned `gravityPxPerS2` (reuse `fitGravity`'s least squares), not from the live filter's velocity sign change.
+
 ### 5.3 Performance budget
 - Target ≥ 50 fps processing on the baseline PC (D6); never block the main thread on inference.
 - Measure and display: capture fps, tracker ms/frame, detector ms/inference, detector backend, detector cadence.
@@ -201,7 +207,7 @@ Each step is small, self-contained, and ends with a **Done when** check that can
 
 ### M3 — Targets & hits (MVP)
 
-- **3.1 Peak detector (pure).** Detects the `vy` sign change on a track, solves for the apex time from the fitted parabola (sub-frame), and outputs `{ trackId, tSec, xPx, yPx }`. Peaks during dormancy/catches are ignored.
+- **3.1 Peak detector (pure).** Detects the `vy` sign change on a track, solves for the apex time from the fitted parabola (sub-frame), and outputs `{ trackId, tSec, xPx, yPx }`. Peaks during dormancy/catches are ignored. *Method (decided 2026-12-02, see 5.2a):* least-squares parabola over the corrected measurements near the apex with g fixed to the learned gravity, apex at `t* = vy0/g`.
   *Done when:* on synthetic data, the noiseless peak error is < 0.5 px and the noisy error is < 1 ball radius; no double peaks per throw.
 - **3.2 Pattern box.** Drag a rectangle on the overlay; stored in unmirrored video coords; editable handles.
   *Done when:* the box stays on the same physical region when mirroring is toggled; it persists across source switches in-session.
