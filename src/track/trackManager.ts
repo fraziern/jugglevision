@@ -66,6 +66,8 @@ export interface TrailPoint {
   tSec: number;
   xPx: number;
   yPx: number;
+  /** The filter restarted here (a throw, a catch, a jump): do not draw a line from the previous point. */
+  gap?: boolean;
 }
 
 export interface Track {
@@ -108,6 +110,8 @@ interface InternalTrack {
   hits: number;
   missedRounds: number;
   trail: TrailPoint[];
+  /** The next trail point starts a new stroke (the filter restarted since the last one). */
+  trailGap: boolean;
   /** Matched detections of the last `holdWindowSec`, to tell a ball at rest in a hand. */
   recent: TrailPoint[];
   /** At rest: the free-flight model is switched off. */
@@ -217,7 +221,10 @@ export class TrackManager {
         if (tSec - t.lastHitSec > this.maxCoastSec) t.status = t.held ? 'dormant' : 'dead';
       }
       const s = t.kf.state;
-      t.trail.push({ tSec, xPx: s.xPx, yPx: s.yPx });
+      t.trail.push(
+        t.trailGap ? { tSec, xPx: s.xPx, yPx: s.yPx, gap: true } : { tSec, xPx: s.xPx, yPx: s.yPx },
+      );
+      t.trailGap = false;
       while (t.trail.length > 1 && tSec - (t.trail[0]?.tSec ?? tSec) > this.trailSec) {
         t.trail.shift();
       }
@@ -405,6 +412,16 @@ export class TrackManager {
       t.kf.init(xPx, yPx);
     }
     t.kf.predict(lagSec);
+    // The trail so far belongs to the old motion: start a new stroke at the restarted position.
+    t.trailGap = true;
+    const last = t.trail[t.trail.length - 1];
+    if (last !== undefined && Math.abs(last.tSec - this.nowSec) < 1e-9) {
+      const s = t.kf.state;
+      last.xPx = s.xPx;
+      last.yPx = s.yPx;
+      last.gap = true;
+      t.trailGap = false;
+    }
   }
 
   /**
@@ -431,6 +448,7 @@ export class TrackManager {
     t.kf.restore(base.snap);
     t.kf.predict(Math.max(0, detSec - base.tSec), !t.held);
     t.kf.update(xPx, yPx);
+    this.setTrailPoint(t, detSec);
     let at = detSec;
     for (let i = k + 1; i < t.history.length; i++) {
       const h = t.history[i];
@@ -438,8 +456,23 @@ export class TrackManager {
       t.kf.predict(h.tSec - at, !t.held);
       at = h.tSec;
       h.snap = t.kf.snapshot();
+      this.setTrailPoint(t, h.tSec);
     }
     if (this.nowSec > at) t.kf.predict(this.nowSec - at, !t.held);
+  }
+
+  /** A late detection changed the past: redraw the trail point of that frame from the filter. */
+  private setTrailPoint(t: InternalTrack, tSec: number): void {
+    for (let i = t.trail.length - 1; i >= 0; i--) {
+      const p = t.trail[i];
+      if (p === undefined || p.tSec < tSec - 1e-9) return;
+      if (Math.abs(p.tSec - tSec) < 1e-9) {
+        const s = t.kf.state;
+        p.xPx = s.xPx;
+        p.yPx = s.yPx;
+        return;
+      }
+    }
   }
 
   private pastDistance(t: InternalTrack, xPx: number, yPx: number, lagSec: number): number {
@@ -502,6 +535,7 @@ export class TrackManager {
       hits: 1,
       missedRounds: 0,
       trail: [],
+      trailGap: false,
       recent: [],
       history: [],
       color: learner,

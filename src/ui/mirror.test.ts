@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { debugMarkerFraction } from './debugMarker';
 import { mirrorTransform, mirrorX } from './mirror';
 
 /** Applies a canvas transform [a, b, c, d, e, f] to a point. */
@@ -28,8 +27,8 @@ describe('mirror', () => {
     }
   });
 
-  it('the debug marker is off-center, so mirroring visibly moves it on screen', () => {
-    const xPx = widthPx * debugMarkerFraction.x;
+  it('an off-center point moves on screen when mirrored', () => {
+    const xPx = widthPx * 0.25;
     expect(mirrorX(xPx, widthPx, true)).not.toBe(xPx);
   });
 });

@@ -354,3 +354,36 @@ describe('TrackManager: late detections, colors, options', () => {
     expect(() => trackerOptionsForFrame(0)).toThrow(RangeError);
   });
 });
+
+describe('TrackManager: trails', () => {
+  it('a late detection redraws the trail points it changed', () => {
+    const m = new TrackManager({ filter: { gPxPerS2: 0 } });
+    // Rising 1 px per frame for a while, then the ball is reported 30 px further than predicted.
+    for (let i = 0; i < 12; i++) {
+      m.advance(i / 60);
+      if (i >= 1) m.ingest((i - 1) / 60, [det(100 + 20 * (i - 1), 500)]);
+    }
+    const before = m.tracks[0]?.trail.map((p) => p.xPx) ?? [];
+    m.advance(12 / 60);
+    m.ingest(11 / 60, [det(100 + 20 * 11 + 6, 500)]); // 6 px off, within the gate and reset radius
+    const after = m.tracks[0]?.trail.map((p) => p.xPx) ?? [];
+    expect(after.slice(0, 5)).toEqual(before.slice(0, 5)); // old points are untouched
+    expect(after.length).toBe(before.length + 1);
+    expect(after[after.length - 2]).not.toBe(before[before.length - 1]); // the changed frame moved
+  });
+
+  it('starts a new stroke where the filter restarts', () => {
+    const m = new TrackManager();
+    for (let i = 0; i < 12; i++) {
+      m.advance(i / 60);
+      m.ingest(i / 60, [det(100, 500)]); // at rest
+    }
+    for (let i = 12; i < 16; i++) {
+      m.advance(i / 60);
+      m.ingest(i / 60, [det(100 + 40 * (i - 11), 500)]); // thrown sideways: the model breaks
+    }
+    const trail = m.tracks[0]?.trail ?? [];
+    expect(trail.some((p) => p.gap === true)).toBe(true);
+    expect(trail[0]?.gap).toBeUndefined();
+  });
+});

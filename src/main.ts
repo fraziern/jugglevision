@@ -4,7 +4,6 @@ import { LoadSupersededError, type FrameSource, type VideoInfo } from './capture
 import { FrameStats } from './capture/frameStats';
 import { VideoFileSource } from './capture/videoFileSource';
 import { WorkerDetector } from './detect/workerDetector';
-import { drawDebugMarker } from './ui/debugMarker';
 import { DetectionController } from './ui/detectionController';
 import { availableModels } from './detect/models';
 import { drawDetections } from './ui/detectionOverlay';
@@ -27,7 +26,6 @@ const canvas = byId('video-canvas', HTMLCanvasElement);
 const fileInput = byId('file-input', HTMLInputElement);
 const sourceSelect = byId('source-select', HTMLSelectElement);
 const mirrorToggle = byId('mirror-toggle', HTMLInputElement);
-const markerToggle = byId('marker-toggle', HTMLInputElement);
 const idleMessage = stageMessage.textContent.trim();
 
 const fileSource = new VideoFileSource();
@@ -73,12 +71,6 @@ let videoListeners: AbortController | null = null;
 videoCanvas.mirrored = mirrorToggle.checked;
 mirrorToggle.addEventListener('change', () => {
   videoCanvas.mirrored = mirrorToggle.checked;
-});
-videoCanvas.addOverlay((ctx, view) => {
-  if (markerToggle.checked) drawDebugMarker(ctx, view);
-});
-markerToggle.addEventListener('change', () => {
-  videoCanvas.draw();
 });
 videoCanvas.addOverlay((ctx, view) => {
   drawDetections(ctx, view, detection.detections, detection.currentModel);

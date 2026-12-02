@@ -32,7 +32,7 @@ export function drawTracks(
     ctx.fillStyle = color;
     ctx.beginPath();
     t.trail.forEach((p, i) => {
-      if (i === 0) ctx.moveTo(p.xPx, p.yPx);
+      if (i === 0 || p.gap === true) ctx.moveTo(p.xPx, p.yPx);
       else ctx.lineTo(p.xPx, p.yPx);
     });
     ctx.stroke();
