@@ -6,6 +6,10 @@
 import type { Peak } from '../track/peakDetector';
 import type { TargetPair } from './targets';
 
+/**
+ * A side of the center line in *video* space. On a mirrored display 'left' is drawn on the right,
+ * and neither is the juggler's own left or right: label the sides for the user in `ui/`.
+ */
 export type Side = 'left' | 'right';
 
 export interface HitOptions {
@@ -35,7 +39,8 @@ export interface HitResult {
 
 /**
  * Evaluates one peak against the targets. Returns null when the peak is below the minimum height
- * (a low pass: it counts as neither a hit nor a miss).
+ * (a low pass: it counts as neither a hit nor a miss). A hit on the very edge scores 0, so count
+ * hits by `hit`, not by `score > 0`.
  *
  * The side is whichever side of the center line (halfway between the circles) the peak is on, and
  * a peak exactly on the line goes to the right. A peak outside both circles is a miss for its side.
@@ -51,10 +56,18 @@ export function evaluatePeak(
     throw new RangeError('belowTargetRadii must be zero or positive');
   }
   const { left, right } = targets;
+  for (const c of [left, right]) {
+    if (![c.xPx, c.yPx, c.radiusPx].every(Number.isFinite)) {
+      throw new RangeError('target fields must be finite');
+    }
+  }
   if (!(left.radiusPx > 0) || !(right.radiusPx > 0)) {
     throw new RangeError('target radii must be positive');
   }
-  if (!Number.isFinite(peak.xPx) || !Number.isFinite(peak.yPx)) return null;
+  if (left.xPx > right.xPx) throw new RangeError('left target must not be right of the right one');
+  if (!Number.isFinite(peak.xPx) || !Number.isFinite(peak.yPx)) {
+    throw new RangeError('peak position must be finite');
+  }
   const side: Side = peak.xPx < (left.xPx + right.xPx) / 2 ? 'left' : 'right';
   const target = side === 'left' ? left : right;
   // y is down: the bottom edge is y + r, and the lowest peak that counts is `belowRadii` radii lower.

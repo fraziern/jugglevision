@@ -62,8 +62,8 @@ describe('evaluatePeak', () => {
   });
 
   it('attributes by the center line, so the wrong-side case is a miss for the side it is on', () => {
-    // On the left half, 20 px from the RIGHT circle's center line mirror position but nowhere near
-    // the left circle's center: a miss for the left target, not a hit on the right one.
+    // Just left of the center line but 159 px from the left circle's center: a miss for the left
+    // target, scored against the left circle only.
     const r = evaluatePeak(peak(299, 100), targets);
     expect(r).toMatchObject({ side: 'left', hit: false, score: 0, dxPx: 159 });
     // Large circles that overlap across the line (centers 30 px either side, radius 60): a peak
@@ -117,13 +117,32 @@ describe('evaluatePeak', () => {
     }
   });
 
+  it('rejects a pair whose sides are swapped, and non-finite target fields', () => {
+    const swapped = { left: targets.right, right: targets.left };
+    expect(() => evaluatePeak(peak(300, 100), swapped)).toThrow(RangeError);
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() =>
+        evaluatePeak(peak(460, 100), { ...targets, right: { ...targets.right, xPx: bad } }),
+      ).toThrow(RangeError);
+      expect(() =>
+        evaluatePeak(peak(460, 100), { ...targets, left: { ...targets.left, radiusPx: bad } }),
+      ).toThrow(RangeError);
+    }
+  });
+
+  it('sends a peak on the center line to the right at any height', () => {
+    expect(evaluatePeak(peak(300, 60), targets)).toMatchObject({ side: 'right', dyPx: -40 });
+    expect(evaluatePeak(peak(300, 170), targets)).toMatchObject({ side: 'right', hit: false });
+  });
+
   it('keeps the peak it evaluated', () => {
     const p = peak(460, 100);
     expect(evaluatePeak(p, targets)?.peak).toBe(p);
   });
 
   it('ignores a peak with a non-finite position, and rejects bad settings', () => {
-    expect(evaluatePeak(peak(Number.NaN, 100), targets)).toBeNull();
+    expect(() => evaluatePeak(peak(Number.NaN, 100), targets)).toThrow(RangeError);
+    expect(() => evaluatePeak(peak(460, Number.POSITIVE_INFINITY), targets)).toThrow(RangeError);
     expect(() => evaluatePeak(peak(460, 100), targets, { belowTargetRadii: -1 })).toThrow(
       RangeError,
     );
