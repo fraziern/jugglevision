@@ -54,7 +54,7 @@ function det(x: number, y: number): Detection {
  * search of every frame whose answer arrives that many frames later, as the worker's would.
  */
 function run(blobLag: number | null): { errors: number[]; found: number; asked: number } {
-  const m = new TrackManager({ filter: { gPxPerS2: g } });
+  const m = new TrackManager({ filter: { gPxPerS2: g }, maxFlightSpeedPxPerS: 20000 });
   const answers: { due: number; tSec: number; results: ReturnType<typeof searchRegions> }[] = [];
   const errors: number[] = [];
   let found = 0;

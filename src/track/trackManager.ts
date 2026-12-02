@@ -79,7 +79,7 @@ export interface TrackManagerOptions {
    * Fastest a ball can fly (a throw from the bottom of the frame to its top and a bit more is
    * about 5 frame heights per second). A restart does not guess a velocity beyond it (two
    * measurements of different balls would make one up), and a track filtered beyond it
-   * has its velocity forgotten. Default 4300 px/s (720 px high frame).
+   * has its velocity forgotten. Default 3300 px/s (720 px high frame).
    */
   maxFlightSpeedPxPerS?: number;
   /**
@@ -280,7 +280,7 @@ export class TrackManager {
     this.onEvent = opts.onEvent;
     this.maxSpeedPxPerS = opts.maxSpeedPxPerS ?? 2200;
     this.reachSpeedPxPerS = opts.reachSpeedPxPerS ?? 900;
-    this.maxFlightSpeedPxPerS = opts.maxFlightSpeedPxPerS ?? 4300;
+    this.maxFlightSpeedPxPerS = opts.maxFlightSpeedPxPerS ?? 3300;
     this.maxYPx = opts.maxYPx ?? Number.POSITIVE_INFINITY;
     this.restartVelocitySigmaPxPerS = opts.restartVelocitySigmaPxPerS ?? 400;
     this.nextId = opts.firstId ?? 1;
@@ -920,7 +920,7 @@ export function trackerOptionsForFrame(heightPx: number): TrackManagerOptions {
     gatePx: 60 * s,
     maxSpeedPxPerS: 2200 * s,
     reachSpeedPxPerS: 900 * s,
-    maxFlightSpeedPxPerS: 4300 * s,
+    maxFlightSpeedPxPerS: 3300 * s,
     maxYPx: 1.3 * heightPx,
     restartVelocitySigmaPxPerS: 400 * s,
     dormantGatePx: 80 * s,
