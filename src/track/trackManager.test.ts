@@ -1022,3 +1022,91 @@ describe('TrackManager: parked IDs (SPEC 2.6)', () => {
     expect(m.tracks.map((tr) => tr.id).sort()).toEqual([1, 2]);
   });
 });
+
+describe('TrackManager: class gate (SPEC 2.6)', () => {
+  const base = { identityClasses: [0, 1, 2], classGate: true };
+
+  /** A class-0 track moving up 10 px/frame, five rounds old; returns the clock after it. */
+  function classZeroTrack(m: TrackManager, classId = 0): number {
+    let t = 0;
+    for (let i = 0; i < 5; i++, t += 1 / 60) {
+      m.advance(t);
+      m.ingest(t, [det(100, 400 - 10 * i, classId)]);
+    }
+    return t;
+  }
+
+  it('a box of another color is not matched to the track and starts its own', () => {
+    for (const [gate, tracks] of [
+      [true, 2],
+      [false, 1],
+    ] as const) {
+      const m = new TrackManager({ ...base, classGate: gate });
+      const t = classZeroTrack(m);
+      m.advance(t);
+      m.ingest(t, [det(100, 350, 1)]);
+      expect(m.tracks).toHaveLength(tracks);
+    }
+  });
+
+  it('takes the box of its own color even when one of another color is nearer', () => {
+    const m = new TrackManager(base);
+    const t = classZeroTrack(m);
+    m.advance(t);
+    m.ingest(t, [det(100, 350, 1), det(135, 350, 0)]);
+    const own = m.tracks.find((tr) => tr.id === 1);
+    expect(own?.xPx).toBeGreaterThan(120);
+  });
+
+  it('does not bar an unknown-class box, a faint box, or a young track', () => {
+    const young = new TrackManager(base);
+    young.advance(0);
+    young.ingest(0, [det(100, 400, 0)]);
+    young.advance(1 / 60);
+    young.ingest(1 / 60, [det(100, 390, 1)]); // one vote is not a color yet: it matches
+    expect(young.tracks).toHaveLength(1);
+
+    for (const other of [det(100, 350, 3), { ...det(100, 350, 1), score: 0.4 }]) {
+      const m = new TrackManager(base);
+      const t = classZeroTrack(m);
+      m.advance(t);
+      m.ingest(t, [other]);
+      expect(m.tracks).toHaveLength(1);
+    }
+  });
+
+  it('one misclassified box does not change the track color', () => {
+    const m = new TrackManager({ ...base, classMismatchCostPx: 30 });
+    let t = classZeroTrack(m);
+    m.advance(t);
+    m.ingest(t, [det(100, 350, 1)]); // a lone class-1 box keeps the track (soft gate): one vote
+    t += 1 / 60;
+    m.advance(t);
+    // Class 1 is nearer (about 5 px) but costs 30 more; class 0 is about 25 px away. The track is
+    // still class 0 after one stray vote, so it takes the class-0 box.
+    m.ingest(t, [det(100, 345, 1), det(125, 345, 0)]);
+    const track = m.tracks.find((tr) => tr.id === 1);
+    expect(track?.xPx).toBeGreaterThan(120);
+  });
+
+  it('with a finite mismatch cost a lone box of another color still keeps the track', () => {
+    const m = new TrackManager({ ...base, classMismatchCostPx: 30 });
+    const t = classZeroTrack(m);
+    m.advance(t);
+    m.ingest(t, [det(100, 350, 1)]);
+    expect(m.tracks).toHaveLength(1);
+  });
+
+  it('a lost track does not re-attach to a box of another color', () => {
+    const m = new TrackManager({ ...base, maxMissedRounds: 3 });
+    let t = classZeroTrack(m);
+    m.advance(t);
+    m.ingest(t, []); // lost for a round
+    t += 1 / 60;
+    m.advance(t);
+    m.ingest(t, [det(100, 330, 1)]);
+    // The class-1 box starts its own track; the class-0 track is not given it.
+    expect(m.tracks.filter((tr) => tr.status !== 'tentative').length).toBeLessThanOrEqual(1);
+    expect(m.tracks.some((tr) => tr.status === 'tentative')).toBe(true);
+  });
+});

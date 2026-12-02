@@ -112,6 +112,21 @@ export interface TrackManagerOptions {
    */
   identityClasses?: readonly number[];
   /**
+   * Class gate (SPEC 2.6): a detection of a different identity class than the track's (its
+   * majority class, once it has about 3 votes and 70% of them) is not matched to it, in the normal
+   * pass and when a lost track looks for its ball. Only boxes scoring at least `classVetoScore`
+   * count; a box of no identity class (unknown) never vetoes. Needs `identityClasses`. Default off.
+   */
+  classGate?: boolean;
+  /** Lowest box score whose class is believed by the class gate. Default 0.5. */
+  classVetoScore?: number;
+  /**
+   * What a class mismatch costs in the gate, in px added to the match distance. Infinity (the
+   * default) forbids the match; a finite value only prefers a box of the track's own class, and a
+   * lone box of another class can still keep the track.
+   */
+  classMismatchCostPx?: number;
+  /**
    * A confirmed track of an identity class that dies (it fell out of the frame, was lost, or a
    * held ball was never seen again) is parked for this many seconds; the next track of the same
    * class that gets confirmed takes its ID instead of a new one. 0 turns it off. Default 5.
@@ -257,6 +272,8 @@ interface InternalTrack {
   id: number;
   status: TrackStatus | 'dead';
   classId: number;
+  /** Decayed count of the identity class of each matched box: the track's color class. */
+  classVotes: Map<number, number>;
   kf: GravityKalman;
   /** Learns the LED color from the boxes matched to this track. */
   color: ColorLearner;
@@ -326,6 +343,9 @@ export class TrackManager {
   private nextId: number;
   private readonly identityClasses: ReadonlySet<number>;
   private readonly parkSec: number;
+  private readonly classGate: boolean;
+  private readonly classVetoScore: number;
+  private readonly classMismatchCostPx: number;
   /** Dead confirmed tracks whose ID a returning ball of the same class may take back. */
   private parked: { id: number; classId: number; sinceSec: number }[] = [];
   private readonly maxReachPx: number;
@@ -371,6 +391,9 @@ export class TrackManager {
     this.nextId = opts.firstId ?? 1;
     this.identityClasses = new Set(opts.identityClasses ?? []);
     this.parkSec = opts.parkSec ?? 5;
+    this.classGate = opts.classGate ?? false;
+    this.classVetoScore = opts.classVetoScore ?? 0.5;
+    this.classMismatchCostPx = opts.classMismatchCostPx ?? Number.POSITIVE_INFINITY;
     if (!(this.parkSec >= 0) || !Number.isFinite(this.parkSec))
       throw new RangeError('parkSec must be 0 or positive');
     this.maxReachPx = opts.maxReachPx ?? 6 * this.dormantGatePx;
@@ -669,7 +692,7 @@ export class TrackManager {
       return points.map((p) => {
         const dist = Math.hypot(p.xPx - at.xPx, p.yPx - at.yPx);
         if (dist > gate) return Infinity;
-        return dist + this.colorCostPx(signature, p.d.color, gate);
+        return dist + this.colorCostPx(signature, p.d.color, gate) + this.classCostPx(t, p.d);
       });
     });
     const matches = assign(cost);
@@ -718,9 +741,12 @@ export class TrackManager {
             this.maxReachPx,
           );
           if (dist > reachPx) return Infinity;
+          const classCost = this.classCostPx(t, p.d);
           // Another ball's color is not this ball coming back, however near it is.
           const signature = t.color.samples >= 3 ? t.color.signature : null;
-          return Number.isFinite(this.colorCostPx(signature, p.d.color, reachPx)) ? dist : Infinity;
+          return Number.isFinite(this.colorCostPx(signature, p.d.color, reachPx))
+            ? dist + classCost
+            : Infinity;
         }),
       ),
     );
@@ -809,6 +835,7 @@ export class TrackManager {
     }
     t.missedRounds = 0;
     t.classId = classId;
+    this.vote(t, classId);
     t.lastHitSec = this.nowSec - lagSec;
     t.lastMeasSec = t.lastHitSec;
     t.lastMeasXPx = xPx;
@@ -1050,11 +1077,42 @@ export class TrackManager {
     }
   }
 
+  /** Count a matched box's class; only identity classes vote, older votes fade. */
+  private vote(t: InternalTrack, classId: number): void {
+    if (!this.identityClasses.has(classId)) return;
+    for (const [c, w] of t.classVotes) t.classVotes.set(c, w * 0.9);
+    t.classVotes.set(classId, (t.classVotes.get(classId) ?? 0) + 1);
+  }
+
+  /** The track's color class: the majority of its votes, once they are enough and clear; else null. */
+  private trackClass(t: InternalTrack): number | null {
+    let best: number | null = null;
+    let bestW = 0;
+    let total = 0;
+    for (const [c, w] of t.classVotes) {
+      total += w;
+      if (w > bestW) {
+        best = c;
+        bestW = w;
+      }
+    }
+    return best !== null && bestW >= 2 && bestW >= 0.7 * total ? best : null;
+  }
+
+  /** What the class gate adds to matching this detection to this track (Infinity: barred). */
+  private classCostPx(t: InternalTrack, d: Detection): number {
+    if (!this.classGate || d.score < this.classVetoScore) return 0;
+    if (!this.identityClasses.has(d.classId)) return 0;
+    const own = this.trackClass(t);
+    return own !== null && own !== d.classId ? this.classMismatchCostPx : 0;
+  }
+
   /** Remember a dead confirmed track's ID, if its class names one ball. */
   private park(t: InternalTrack): void {
-    if (this.parkSec <= 0 || t.id <= 0 || !this.identityClasses.has(t.classId)) return;
-    this.parked = this.parked.filter((p) => p.classId !== t.classId);
-    this.parked.push({ id: t.id, classId: t.classId, sinceSec: this.nowSec });
+    const classId = this.trackClass(t) ?? t.classId;
+    if (this.parkSec <= 0 || t.id <= 0 || !this.identityClasses.has(classId)) return;
+    this.parked = this.parked.filter((p) => p.classId !== classId);
+    this.parked.push({ id: t.id, classId, sinceSec: this.nowSec });
   }
 
   /**
@@ -1063,15 +1121,16 @@ export class TrackManager {
    */
   private claimId(t: InternalTrack): number {
     this.parked = this.parked.filter((p) => this.nowSec - p.sinceSec <= this.parkSec);
-    const i = this.parked.findIndex((p) => p.classId === t.classId);
+    const classId = this.trackClass(t) ?? t.classId;
+    const i = this.parked.findIndex((p) => p.classId === classId);
     const old = this.parked[i];
-    if (old === undefined || !this.identityClasses.has(t.classId)) return this.nextId++;
+    if (old === undefined || !this.identityClasses.has(classId)) return this.nextId++;
     this.parked.splice(i, 1);
     this.onEvent?.({
       kind: 'reclaim',
       nowSec: this.nowSec,
       id: old.id,
-      classId: t.classId,
+      classId,
       parkedSec: this.nowSec - old.sinceSec,
     });
     return old.id;
@@ -1114,6 +1173,7 @@ export class TrackManager {
       id: 0,
       status: 'tentative',
       classId,
+      classVotes: new Map(this.identityClasses.has(classId) ? [[classId, 1]] : []),
       kf,
       tSec: this.nowSec,
       lastHitSec: detTSec,
@@ -1185,6 +1245,7 @@ export function trackerOptionsForFrame(heightPx: number): TrackManagerOptions {
     colorAssociation: false, // measured worse on G3 (SPEC 2.6)
     identityClasses: [0, 1, 2], // the ball-color model's red, green, blue; COCO's ball (32) is not one
     parkSec: 5,
+    classGate: true,
     learnGravity: true,
     gravityFit: { maxRmsPx: 4 * s },
     filter: { gPxPerS2: 10 * heightPx, measurementSigmaPx: 2 * s, accelSigmaPxPerS2: 400 * s },
