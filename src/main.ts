@@ -9,6 +9,9 @@ import { DetectionController } from './ui/detectionController';
 import { availableModels } from './detect/models';
 import { drawDetections } from './ui/detectionOverlay';
 import { drawTracks } from './ui/trackOverlay';
+import { PatternBoxEditor } from './game/patternBox';
+import { PatternBoxInput } from './ui/patternBoxInput';
+import { drawPatternBox } from './ui/patternBoxOverlay';
 import { downloadTextFile } from './ui/downloadFile';
 import { TrackLog } from './track/trackLog';
 import { LiveErrorMeter } from './track/liveError';
@@ -128,6 +131,26 @@ videoCanvas.addOverlay((ctx, view) => {
 });
 videoCanvas.addOverlay((ctx, view) => {
   drawTracks(ctx, view, tracker.tracks);
+});
+// The pattern box (SPEC 3.2) lives in unmirrored video pixels and outlasts a source switch: a
+// frame of another size scales it, and hiding it (the toggle) does not clear it.
+const patternBox = new PatternBoxEditor();
+const boxToggle = byId('box-toggle', HTMLInputElement);
+const boxInput = new PatternBoxInput(canvas, patternBox, () => videoCanvas.mirrored);
+boxInput.onChange = () => {
+  videoCanvas.draw(); // a paused frame is not redrawn by the frame loop
+};
+boxToggle.addEventListener('change', () => {
+  boxInput.setEnabled(boxToggle.checked);
+});
+byId('box-clear-button', HTMLButtonElement).addEventListener('click', () => {
+  patternBox.clear();
+  videoCanvas.draw();
+});
+videoCanvas.addOverlay((ctx, view) => {
+  patternBox.setFrame(view.widthPx, view.heightPx);
+  const box = patternBox.displayBox;
+  if (boxToggle.checked && box !== null) drawPatternBox(ctx, view, box, true);
 });
 detection.onResult = () => {
   const tSec = detection.latestMediaTimeSec;
