@@ -6,7 +6,8 @@
  * Records, in the order they happened:
  *  - `f` a frame: `t`, and each track `[id, x, y, vx, vy, status, coastSec]` after advancing;
  *  - `d` a detector result: `now` (the frame being shown when it arrived), `t` (the frame it is
- *    of), boxes `[x1, y1, x2, y2, score]` plus `hueDeg, saturation` when the box has a color;
+ *    of), boxes `[x1, y1, x2, y2, score]` plus `hueDeg, saturation` when the box has a color, and
+ *    `cls`: the model's class id of each box (for the ball model, its color: 0 red, 1 green, 2 blue);
  *  - `b` a color-search answer: `now`, `t`, `id`, and `x`, `y`, `px` (colored pixels), or null;
  *  - `e` a tracker decision (a restart, an ignored blob, a birth, a death): see `TrackEvent`;
  *  - `n` a note: a seek or jump, or the moment the log was saved.
@@ -16,7 +17,7 @@ import type { Track, TrackEvent, TrackStatus } from './trackManager';
 
 export type LogRecord =
   | { k: 'f'; t: number; tracks: LogTrack[] }
-  | { k: 'd'; now: number; t: number; boxes: number[][] }
+  | { k: 'd'; now: number; t: number; boxes: number[][]; cls?: number[] }
   | {
       k: 'b';
       now: number;
@@ -89,6 +90,7 @@ export class TrackLog {
       score: number;
       hueDeg?: number;
       saturation?: number;
+      classId?: number;
     }[],
   ): void {
     this.add({
@@ -102,6 +104,9 @@ export class TrackLog {
           ? box
           : [...box, round(b.hueDeg), round(b.saturation, 2)];
       }),
+      ...(boxes.length > 0 && boxes.every((b) => b.classId !== undefined)
+        ? { cls: boxes.map((b) => b.classId ?? 0) }
+        : {}),
     });
   }
 

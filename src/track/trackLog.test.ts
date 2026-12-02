@@ -24,6 +24,21 @@ describe('TrackLog', () => {
     });
   });
 
+  it('records the model class of each box, only when every box has one', () => {
+    const log = new TrackLog();
+    const box = { x1: 0, y1: 0, x2: 10, y2: 10, score: 0.9 };
+    log.detections(1, 1, [
+      { ...box, classId: 2 },
+      { ...box, classId: 0 },
+    ]);
+    log.detections(2, 2, [{ ...box, classId: 1 }, box]);
+    log.detections(3, 3, []);
+    const records = log.toJSON(meta).records;
+    expect(records[0]).toMatchObject({ cls: [2, 0] });
+    expect(records[1]).not.toHaveProperty('cls');
+    expect(records[2]).not.toHaveProperty('cls');
+  });
+
   it('keeps only the most recent records', () => {
     const log = new TrackLog(100);
     for (let i = 0; i < 250; i++) log.note(i, 'x');
