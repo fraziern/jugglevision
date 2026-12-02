@@ -21,7 +21,8 @@ export class AudioFeedback {
         return; // no WebAudio: stay silent
       }
     }
-    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    // 'suspended' before the first gesture; Safari also says 'interrupted' after a call or a tab switch.
+    if (this.ctx.state !== 'running') void this.ctx.resume();
   }
 
   /** A short tone whose pitch rises with the score. */

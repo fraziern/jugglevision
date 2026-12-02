@@ -276,6 +276,23 @@ describe('PeakDetector: one flight', () => {
     expect(peaks).toHaveLength(0);
   });
 
+  it('drops an apex that is too old by the time it would be reported', () => {
+    const report = (opts: { maxStaleSec?: number }): number => {
+      const detector = new PeakDetector(opts);
+      const trail: TrailPoint[] = [];
+      let count = 0;
+      for (let i = 0; i <= 43; i++) {
+        const t = i / fps;
+        trail.push({ tSec: t, ...flight(t), ...(i === 0 ? { gap: true } : {}) });
+        if (i <= 20 || i === 43)
+          count += detector.update(t, [track(1, [...trail])], gPxPerS2).length;
+      }
+      return count; // frames 21–42 were never seen: the first look past the apex is 0.3 s late
+    };
+    expect(report({})).toBe(0);
+    expect(report({ maxStaleSec: 1 })).toBe(1);
+  });
+
   it('a track reports at most one peak per minPeakGapSec', () => {
     const run = (opts: { minPeakGapSec?: number }): number => {
       const detector = new PeakDetector(opts);

@@ -281,6 +281,7 @@ scheduler.onFrame((frame) => {
     tracker.reset();
     peakDetector.reset();
     feedback.clear();
+    lastResultText = '–';
     trackLog.note(frame.mediaTimeSec, 'discontinuity');
     roiClient.cancel(); // its answer is about the old moment
     ringError.reset();
@@ -318,8 +319,9 @@ scheduler.onFrame((frame) => {
     detection.onFrame(activeSource.video, frame.mediaTimeSec, frame.discontinuity);
   }
   videoCanvas.draw();
-  // From the apex to the feedback being drawn: the detection lag plus this frame's processing. It
-  // leaves out what happens outside the page (camera exposure, display).
+  // From the apex to the feedback being drawn: the detection lag (media time) plus this frame's
+  // processing (wall clock). It leaves out the frame's delivery to the page, camera exposure and
+  // the display, so it is a lower bound on what the player sees, not an end-to-end figure.
   for (const peak of scored) {
     peakLatencyMs.add((frame.mediaTimeSec - peak.tSec) * 1000 + (performance.now() - startMs));
   }
@@ -344,9 +346,11 @@ function scorePeaks(tSec: number): { tSec: number }[] {
     if (result === null) continue; // a low pass
     feedback.add(result);
     if (result.hit) audio.playHit(result.score);
+    // The side as drawn: the mirrored display swaps the video-space sides.
+    const screenSide = videoCanvas.mirrored === (result.side === 'left') ? 'right' : 'left';
     lastResultText = result.hit
-      ? `hit ${result.side} ${String(result.score)} (dx ${result.dxPx.toFixed(0)}, dy ${result.dyPx.toFixed(0)} px)`
-      : `miss ${result.side} (${result.distPx.toFixed(0)} px out of ${result.radiusPx.toFixed(0)})`;
+      ? `hit ${screenSide} ${String(result.score)} (dx ${result.dxPx.toFixed(0)}, dy ${result.dyPx.toFixed(0)} px)`
+      : `miss ${screenSide} (${result.distPx.toFixed(0)} px out of ${result.radiusPx.toFixed(0)})`;
     scored.push(peak);
   }
   return scored;
@@ -378,9 +382,9 @@ function updateHud(mediaTimeSec: number, frameIndex: number | null): void {
       ? `${tracker.gravityPxPerS2.toFixed(0)} px/s² (${(tracker.gravityPxPerS2 / trackerHeightPx).toFixed(2)} H/s², ${String(tracker.gravityFitCount)} fits)`
       : '–',
   );
-  hud.set('last peak', lastResultText);
+  hud.set('last peak (screen side)', lastResultText);
   hud.set(
-    'peak latency',
+    'peak lag (detect + frame)',
     Number.isNaN(peakLatencyMs.value) ? '–' : `${peakLatencyMs.value.toFixed(0)} ms`,
   );
   hud.set('tracker', Number.isNaN(trackerMs.value) ? '–' : `${trackerMs.value.toFixed(2)} ms`);

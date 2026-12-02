@@ -13,19 +13,32 @@ const fps = 60;
  * hit evaluator, feedback log. The targets are put where the exact apexes are, so a correct
  * pipeline hits nearly every throw, and feedback must start within the 100 ms budget of the apex.
  */
-function run(opts: { noiseSigmaPx: number; dropProb: number; seed: number }) {
+function run(opts: {
+  noiseSigmaPx: number;
+  dropProb: number;
+  seed: number;
+  /** The target the apexes belong to; the other is 120 px away across the center line. */
+  side?: 'left' | 'right';
+}) {
   const cascade = generateCascade({ durationSec: 20, fps });
   const exact = cascade.peaks.filter((p) => p.tSec > 2 && p.tSec < 19);
-  // This cascade throws straight up, so every apex is at one x. The center line is 60 px to the
-  // right of it, with the targets 60 px either side, so the apexes belong to the left target.
+  // This cascade throws straight up, so every apex is at one x. The center line is 60 px to one
+  // side of it, with the targets 60 px either side, so the apexes belong to the target on the
+  // other side of the line.
+  const side = opts.side ?? 'left';
   const apexXPx = exact[0]?.xPx ?? 0;
   const yPx = exact.reduce((sum, p) => sum + p.yPx, 0) / exact.length;
-  const centerXPx = apexXPx + 60;
   const radiusPx = 25;
-  const targets: TargetPair = {
-    left: { xPx: apexXPx, yPx, radiusPx },
-    right: { xPx: centerXPx + 60, yPx, radiusPx },
-  };
+  const targets: TargetPair =
+    side === 'left'
+      ? {
+          left: { xPx: apexXPx, yPx, radiusPx },
+          right: { xPx: apexXPx + 120, yPx, radiusPx },
+        }
+      : {
+          left: { xPx: apexXPx - 120, yPx, radiusPx },
+          right: { xPx: apexXPx, yPx, radiusPx },
+        };
   const dets = observe(cascade.frames, opts);
   const mgr = new TrackManager();
   const detector = new PeakDetector();
@@ -50,7 +63,7 @@ function run(opts: { noiseSigmaPx: number; dropProb: number; seed: number }) {
 }
 
 describe('scoring pipeline on a synthetic cascade', () => {
-  it('scores every throw once, mostly hits, with feedback inside the latency budget', () => {
+  it('scores every throw once, mostly hits, each detected within 100 ms of its apex', () => {
     const { results, exact } = run({ noiseSigmaPx: 0, dropProb: 0, seed: 1 });
     expect(results.length).toBe(exact.length);
     const hits = results.filter((r) => r.hit);
@@ -73,8 +86,11 @@ describe('scoring pipeline on a synthetic cascade', () => {
   });
 
   it('attributes each peak to the side of the center line it is on', () => {
-    const { results } = run({ noiseSigmaPx: 0, dropProb: 0, seed: 1 });
-    expect(results.every((r) => r.side === 'left')).toBe(true);
+    for (const side of ['left', 'right'] as const) {
+      const { results } = run({ noiseSigmaPx: 0, dropProb: 0, seed: 1, side });
+      expect(results.length).toBeGreaterThan(50);
+      expect(results.every((r) => r.side === side && r.hit)).toBe(true);
+    }
   });
 
   it('shows each result on the frame it was detected on, then fades it out', () => {
