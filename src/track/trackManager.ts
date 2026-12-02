@@ -829,13 +829,14 @@ export class TrackManager {
     }
     t.hits++;
     t.sinceRestart = restarted ? 0 : t.sinceRestart + 1;
+    // The box that confirms a track counts for its class before the ID is chosen.
+    t.classId = classId;
+    this.vote(t, classId);
     if (t.status === 'tentative' && t.hits >= this.confirmHits) {
       t.status = 'active';
       t.id = this.claimId(t); // only confirmed tracks use up an ID
     }
     t.missedRounds = 0;
-    t.classId = classId;
-    this.vote(t, classId);
     t.lastHitSec = this.nowSec - lagSec;
     t.lastMeasSec = t.lastHitSec;
     t.lastMeasXPx = xPx;

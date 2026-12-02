@@ -1110,3 +1110,117 @@ describe('TrackManager: class gate (SPEC 2.6)', () => {
     expect(m.tracks.some((tr) => tr.status === 'tentative')).toBe(true);
   });
 });
+
+describe('TrackManager: parked IDs, more paths (review of SPEC 2.6)', () => {
+  const opts = { identityClasses: [0, 1, 2], parkSec: 5 };
+
+  /** Three rounds of a class-0 ball somewhere else; returns the confirmed track's ID. */
+  function returnAs(m: TrackManager, fromSec: number): number | undefined {
+    let t = fromSec;
+    for (let i = 0; i < 3; i++, t += 1 / 60) {
+      m.advance(t);
+      m.ingest(t, [det(800, 150 - 10 * i, 0)]);
+    }
+    return m.tracks.find((tr) => tr.status === 'active')?.id;
+  }
+
+  it('a track that falls out of the frame is parked', () => {
+    const m = new TrackManager({ ...opts, maxYPx: 300, maxCoastSec: 5 }); // only the fall can end it
+    let t = 0;
+    for (let i = 0; i < 5; i++, t += 1 / 60) {
+      m.advance(t);
+      m.ingest(t, [det(100, 100 + 10 * i, 0)]); // falling at 600 px/s
+    }
+    for (let i = 0; i < 40; i++, t += 1 / 60) m.advance(t);
+    expect(m.tracks).toHaveLength(0);
+    expect(returnAs(m, t + 1)).toBe(1);
+  });
+
+  it('a track that coasts too long without a detection is parked', () => {
+    const m = new TrackManager(opts);
+    let t = 0;
+    for (let i = 0; i < 5; i++, t += 1 / 60) {
+      m.advance(t);
+      m.ingest(t, [det(100, 400 - 10 * i, 0)]);
+    }
+    for (let i = 0; i < 40; i++, t += 1 / 60) m.advance(t); // past maxCoastSec (0.5 s)
+    expect(m.tracks).toHaveLength(0);
+    expect(returnAs(m, t + 1)).toBe(1);
+  });
+
+  it('a held ball that is never seen again is parked when its dormant timeout runs out', () => {
+    const m = new TrackManager(opts);
+    let t = 0;
+    for (let i = 0; i < 20; i++, t += 1 / 60) {
+      m.advance(t);
+      m.ingest(t, [det(100, 100, 0)]); // at rest: held
+    }
+    m.advance(t);
+    m.ingest(t, []); // a missed round: dormant, not dead
+    expect(m.tracks[0]?.status).toBe('dormant');
+    t += 6; // past dormantTimeoutSec (5 s); the next detector round removes it
+    m.advance(t);
+    m.ingest(t, []);
+    expect(m.tracks).toHaveLength(0);
+    expect(returnAs(m, t + 1)).toBe(1);
+  });
+
+  it('the reclaim event says which ID came back, its class and how long it was gone', () => {
+    const events: { kind: string; [k: string]: unknown }[] = [];
+    const m = new TrackManager({ ...opts, maxMissedRounds: 3, onEvent: (e) => events.push(e) });
+    let t = 0;
+    for (let i = 0; i < 4; i++, t += 1 / 60) {
+      m.advance(t);
+      m.ingest(t, [det(100, 400 - 10 * i, 0)]);
+    }
+    for (let i = 0; i < 3; i++, t += 1 / 60) {
+      m.advance(t);
+      m.ingest(t, []);
+    }
+    returnAs(m, t + 1);
+    const reclaim = events.find((e) => e.kind === 'reclaim');
+    expect(reclaim).toMatchObject({ id: 1, classId: 0 });
+    expect(Number(reclaim?.parkedSec)).toBeGreaterThan(0.9);
+  });
+
+  it('a dropped candidate reports its class, speed and last position in the death event', () => {
+    const events: { kind: string; [k: string]: unknown }[] = [];
+    const m = new TrackManager({ ...opts, onEvent: (e) => events.push(e) });
+    m.advance(0);
+    m.ingest(0, [det(100, 100, 2)]);
+    m.advance(1 / 60);
+    m.ingest(1 / 60, []);
+    expect(events.find((e) => e.kind === 'death')).toMatchObject({
+      reason: 'tentative',
+      id: 0,
+      classId: 2,
+      lastXPx: 100,
+      lastYPx: 100,
+    });
+  });
+
+  it('rejects a negative or NaN parkSec', () => {
+    expect(() => new TrackManager({ parkSec: -1 })).toThrow(RangeError);
+    expect(() => new TrackManager({ parkSec: Number.NaN })).toThrow(RangeError);
+  });
+
+  it('the box that confirms a track counts for its class before the ID is chosen', () => {
+    const m = new TrackManager({ ...opts });
+    // A parked class-1 ball, then a track of class-0 boxes whose third (confirming) box is class 1.
+    let t = 0;
+    for (let i = 0; i < 4; i++, t += 1 / 60) {
+      m.advance(t);
+      m.ingest(t, [det(100, 400 - 10 * i, 1)]);
+    }
+    for (let i = 0; i < 40; i++, t += 1 / 60) m.advance(t); // dies by coasting: class 1 parked
+    expect(m.tracks).toHaveLength(0);
+    const born = t + 1;
+    m.advance(born);
+    m.ingest(born, [det(800, 300, 0)]);
+    m.advance(born + 1 / 60);
+    m.ingest(born + 1 / 60, [det(800, 290, 0)]);
+    m.advance(born + 2 / 60);
+    m.ingest(born + 2 / 60, [det(800, 280, 1)]);
+    expect(m.tracks.find((tr) => tr.status === 'active')?.id).toBe(1);
+  });
+});
