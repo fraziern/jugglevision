@@ -372,18 +372,26 @@ describe('TrackManager: trails', () => {
     expect(after[after.length - 2]).not.toBe(before[before.length - 1]); // the changed frame moved
   });
 
-  it('starts a new stroke where the filter restarts', () => {
-    const m = new TrackManager();
+  const restTrail = (jumpPx: number): readonly { gap?: boolean }[] => {
+    const m = new TrackManager({ trailBreakPx: 25 });
     for (let i = 0; i < 12; i++) {
       m.advance(i / 60);
       m.ingest(i / 60, [det(100, 500)]); // at rest
     }
     for (let i = 12; i < 16; i++) {
       m.advance(i / 60);
-      m.ingest(i / 60, [det(100 + 40 * (i - 11), 500)]); // thrown sideways: the model breaks
+      m.ingest(i / 60, [det(100 + jumpPx * (i - 11), 500)]); // moves off: the rest model breaks
     }
-    const trail = m.tracks[0]?.trail ?? [];
+    return m.tracks[0]?.trail ?? [];
+  };
+
+  it('starts a new stroke where the filter restarts with a big jump', () => {
+    const trail = restTrail(40);
     expect(trail.some((p) => p.gap === true)).toBe(true);
     expect(trail[0]?.gap).toBeUndefined();
+  });
+
+  it('keeps the line continuous when a restart only corrects the ring a little', () => {
+    expect(restTrail(15).some((p) => p.gap === true)).toBe(false);
   });
 });

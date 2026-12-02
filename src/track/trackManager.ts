@@ -54,6 +54,8 @@ export interface TrackManagerOptions {
   holdRadiusPx?: number;
   /** A matched detection farther than this from the prediction means the motion model broke (a throw, a catch): the filter restarts on it. Default 12 px. */
   resetRadiusPx?: number;
+  /** A filter restart that moves the ring farther than this breaks the trail line. Default 100 px (720 px high frame). */
+  trailBreakPx?: number;
   /** See `holdRadiusPx`. Default 0.15 s. */
   holdWindowSec?: number;
   /** Seconds of positions kept in a track's trail. Default 1 s. */
@@ -146,6 +148,7 @@ export class TrackManager {
   private readonly holdRadiusPx: number;
   private readonly holdWindowSec: number;
   private readonly resetRadiusPx: number;
+  private readonly trailBreakPx: number;
   private readonly filterOptions: GravityKalmanOptions;
   private tracks_: InternalTrack[] = [];
   private nowSec = Number.NEGATIVE_INFINITY;
@@ -170,6 +173,7 @@ export class TrackManager {
     this.holdRadiusPx = opts.holdRadiusPx ?? 5;
     this.holdWindowSec = opts.holdWindowSec ?? 0.15;
     this.resetRadiusPx = opts.resetRadiusPx ?? 12;
+    this.trailBreakPx = opts.trailBreakPx ?? 100;
     this.filterOptions = opts.filter ?? {};
     for (const [name, value] of [
       ['gatePx', this.gatePx],
@@ -399,6 +403,7 @@ export class TrackManager {
    */
   private restartFilter(t: InternalTrack, xPx: number, yPx: number, lagSec: number): void {
     t.history = []; // snapshots from before the restart no longer describe this filter
+    const before = t.kf.state;
     const dtSec = this.nowSec - lagSec - t.lastHitSec;
     if (dtSec > 0 && dtSec <= 0.15) {
       t.kf.init(
@@ -412,13 +417,14 @@ export class TrackManager {
       t.kf.init(xPx, yPx);
     }
     t.kf.predict(lagSec);
-    // The trail so far belongs to the old motion: start a new stroke at the restarted position.
+    // Only a real jump starts a new stroke; a small correction keeps the line continuous.
+    const after = t.kf.state;
+    if (Math.hypot(after.xPx - before.xPx, after.yPx - before.yPx) <= this.trailBreakPx) return;
     t.trailGap = true;
     const last = t.trail[t.trail.length - 1];
     if (last !== undefined && Math.abs(last.tSec - this.nowSec) < 1e-9) {
-      const s = t.kf.state;
-      last.xPx = s.xPx;
-      last.yPx = s.yPx;
+      last.xPx = after.xPx;
+      last.yPx = after.yPx;
       last.gap = true;
       t.trailGap = false;
     }
@@ -581,6 +587,7 @@ export function trackerOptionsForFrame(heightPx: number): TrackManagerOptions {
     restartVelocitySigmaPxPerS: 400 * s,
     dormantGatePx: 80 * s,
     resetRadiusPx: 12 * s,
+    trailBreakPx: 100 * s,
     holdRadiusPx: 5 * s,
     heldSpeedPxPerS: 150 * s,
     minBirthScore: 0.7,
