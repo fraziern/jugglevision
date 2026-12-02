@@ -38,6 +38,8 @@ export interface TrackManagerOptions {
   dormantTimeoutSec?: number;
   /** An active or tentative track without a detection for this long is dropped (or goes dormant if held). Default 0.5 s. */
   maxCoastSec?: number;
+  /** Farthest a lost track may re-attach to a detection from where it was last seen. Default 6 × dormantGatePx. */
+  maxReachPx?: number;
   /** A track whose detections stay within this radius for `holdWindowSec` is held. Default 5 px. */
   holdRadiusPx?: number;
   /** A matched detection farther than this from the prediction means the motion model broke (a throw, a catch): the filter restarts on it. Default 12 px. */
@@ -70,6 +72,8 @@ export interface Track {
   readonly hits: number;
   /** Rounds missed in a row. */
   readonly missedRounds: number;
+  /** Seconds since the last matched detection: a large value means the position is only a prediction. */
+  readonly coastSec: number;
   /** Filtered positions at the last frames. */
   readonly trail: readonly TrailPoint[];
 }
@@ -111,6 +115,7 @@ export class TrackManager {
   private readonly heldSpeedPxPerS: number;
   private readonly dormantTimeoutSec: number;
   private readonly maxCoastSec: number;
+  private readonly maxReachPx: number;
   private readonly trailSec: number;
   private readonly holdRadiusPx: number;
   private readonly holdWindowSec: number;
@@ -131,6 +136,7 @@ export class TrackManager {
       throw new RangeError('maxMissedRounds must be an integer');
     this.dormantTimeoutSec = opts.dormantTimeoutSec ?? 5;
     this.maxCoastSec = opts.maxCoastSec ?? 0.5;
+    this.maxReachPx = opts.maxReachPx ?? 6 * this.dormantGatePx;
     this.trailSec = opts.trailSec ?? 1;
     this.holdRadiusPx = opts.holdRadiusPx ?? 5;
     this.holdWindowSec = opts.holdWindowSec ?? 0.15;
@@ -154,7 +160,7 @@ export class TrackManager {
 
   /** All tracks (tentative, active, dormant) by id. Builds new views: call once per frame. */
   get tracks(): readonly Track[] {
-    return this.tracks_.map(toView).sort((a, b) => a.id - b.id);
+    return this.tracks_.map((t) => toView(t, this.nowSec)).sort((a, b) => a.id - b.id);
   }
 
   /** Forget every track (a seek, a source switch). IDs keep counting up. */
@@ -241,9 +247,11 @@ export class TrackManager {
         free.map(({ p }) => {
           const dist = Math.hypot(p.xPx - t.lastXPx, p.yPx - t.lastYPx);
           const v = t.kf.state;
-          const reachPx =
+          const reachPx = Math.min(
             this.dormantGatePx +
-            Math.hypot(v.vxPxPerS, v.vyPxPerS) * Math.max(0, this.nowSec - t.lastHitSec);
+              Math.hypot(v.vxPxPerS, v.vyPxPerS) * Math.max(0, this.nowSec - t.lastHitSec),
+            this.maxReachPx,
+          );
           return dist <= reachPx ? dist : Infinity;
         }),
       ),
@@ -400,7 +408,7 @@ export class TrackManager {
   }
 }
 
-function toView(t: InternalTrack): Track {
+function toView(t: InternalTrack, nowSec: number): Track {
   const s = t.kf.state;
   return {
     id: t.id,
@@ -410,6 +418,7 @@ function toView(t: InternalTrack): Track {
     yPx: s.yPx,
     vxPxPerS: s.vxPxPerS,
     vyPxPerS: s.vyPxPerS,
+    coastSec: Math.max(0, nowSec - t.lastHitSec),
     hits: t.hits,
     missedRounds: t.missedRounds,
     trail: t.trail,

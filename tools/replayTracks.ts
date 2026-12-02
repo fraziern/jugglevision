@@ -18,6 +18,7 @@ const latency = Number(latencyArg ?? 1);
 
 interface Dump {
   fps: number;
+  widthPx: number;
   heightPx: number;
   frames: number[][][];
 }
@@ -29,10 +30,10 @@ const toDet = (b: number[]): Detection => ({
   classId: b[5] ?? 0,
 });
 
-const opts =
-  process.env.TRACK_OPTS === undefined
-    ? trackerOptionsForFrame(dump.heightPx)
-    : (JSON.parse(process.env.TRACK_OPTS) as ConstructorParameters<typeof TrackManager>[0]);
+const opts: ConstructorParameters<typeof TrackManager>[0] = {
+  ...trackerOptionsForFrame(dump.heightPx),
+  ...(JSON.parse(process.env.TRACK_OPTS ?? '{}') as object),
+};
 const mgr = new TrackManager(opts);
 let issued = 0;
 const perSecond: string[] = [];

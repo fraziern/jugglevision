@@ -24,7 +24,9 @@ export function drawTracks(
   ctx.textBaseline = 'bottom';
   for (const t of tracks) {
     const color = t.status === 'tentative' ? '#aaa' : trackColor(t.id);
-    ctx.globalAlpha = statusAlpha[t.status];
+    const coasting = t.status === 'active' && t.coastSec > 0.12;
+    ctx.globalAlpha = coasting ? 0.5 : statusAlpha[t.status];
+    ctx.setLineDash(coasting ? [6, 6] : []);
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
     ctx.beginPath();
@@ -45,5 +47,6 @@ export function drawTracks(
     }
     ctx.restore();
   }
+  ctx.setLineDash([]);
   ctx.globalAlpha = 1;
 }
