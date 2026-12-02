@@ -18,6 +18,7 @@ A browser web app that watches a person juggling LED balls through a camera, tra
 | D10 | **Front-facing camera only** (roughly perpendicular to the throwing plane) | Symmetrical L/R targets only make sense in this view |
 | D11 | **Practice stats + timed drills** in M5; a full game layer later, designed when we get there and built on existing capabilities | Ship the useful core first |
 | D12 | **Recorded footage stays private**: clips and their ground-truth logs live in gitignored `fixtures-private/`. Public unit tests use synthetic trajectories. Fine-tuned weights are published (AGPL), the footage they were trained on is not | Privacy, while still meeting AGPL obligations |
+| D13 | **Accuracy matters most on clips where the balls are far away and small in the image**, less on close clips where the balls fill more of the frame | Far, small balls are the hard case for detection, color search, tracking and peak positions (a few px of error is a large share of the ball), and a juggler may stand back to fit a big pattern; close, large balls are comparatively easy, so a gain there says little |
 
 ## 2. Defaults chosen
 
@@ -25,6 +26,7 @@ A browser web app that watches a person juggling LED balls through a camera, tra
 - **Balls:** 3-ball cascade first; support up to 5 later (D7).
 - **Camera:** fixed (tripod/desk), facing the juggler, whole pattern in frame (D10).
 - **Display:** mirrored "selfie" view by default (toggle).
+- **Ball size in the image (D13):** judge detector, tracker and peak changes on the far clips with small balls first. When a change helps close clips but hurts far ones, it does not ship. Report pixel errors with the ball's size beside them (px and as a share of the ball's diameter), and report fixture results per clip, not as one average over close and far clips, so a close-clip gain cannot hide a far-clip loss. Pixel thresholds already scale with the frame height; where a limit should scale with the ball's size instead, prefer that.
 
 ## 3. Core user flow
 
