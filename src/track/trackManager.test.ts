@@ -820,3 +820,83 @@ describe('color-aware association', () => {
     expect(t?.xPx).toBeGreaterThan(120);
   });
 });
+
+describe('gravity estimate (SPEC 2.7)', () => {
+  /** A 3-ball cascade at the given gravity, seen with 2 px noise and 30% dropped detections. */
+  function learn(opts: {
+    trueG: number;
+    startG: number;
+    learnGravity: boolean;
+    seconds?: number;
+  }): TrackManager {
+    const cascade = generateCascade({
+      durationSec: opts.seconds ?? 20,
+      fps: 60,
+      gPxPerS2: opts.trueG,
+    });
+    const dets = observe(cascade.frames, {
+      dropProb: 0.3,
+      noiseSigmaPx: 2,
+      everyFrames: 1,
+      seed: 7,
+    });
+    const m = new TrackManager({
+      filter: { gPxPerS2: opts.startG },
+      learnGravity: opts.learnGravity,
+    });
+    cascade.frames.forEach((frame, i) => {
+      m.advance(frame.tSec);
+      m.ingest(frame.tSec, dets[i] ?? []);
+    });
+    return m;
+  }
+
+  it('recovers gravity within 2% from a wrong start', () => {
+    const m = learn({ trueG: 2400, startG: 6000, learnGravity: true });
+    expect(m.gravityFitCount).toBeGreaterThan(8);
+    expect(Math.abs(m.gravityPxPerS2 / 2400 - 1)).toBeLessThan(0.02);
+  });
+
+  it('recovers a different gravity too', () => {
+    const m = learn({ trueG: 3000, startG: 1500, learnGravity: true });
+    expect(Math.abs(m.gravityPxPerS2 / 3000 - 1)).toBeLessThan(0.02);
+  });
+
+  it('leaves gravity alone when not asked to learn it', () => {
+    const m = learn({ trueG: 2400, startG: 6000, learnGravity: false, seconds: 8 });
+    expect(m.gravityPxPerS2).toBe(6000);
+    expect(m.gravityFitCount).toBe(0);
+  });
+
+  it('tracks better with the learned gravity than with a wrong fixed one', () => {
+    const err = (learnGravity: boolean): number => {
+      const cascade = generateCascade({ durationSec: 20, fps: 60, gPxPerS2: 2400 });
+      const dets = observe(cascade.frames, {
+        dropProb: 0.5,
+        noiseSigmaPx: 2,
+        everyFrames: 1,
+        seed: 3,
+      });
+      const m = new TrackManager({ filter: { gPxPerS2: 6000 }, learnGravity });
+      let sum = 0;
+      let n = 0;
+      cascade.frames.forEach((frame, i) => {
+        m.advance(frame.tSec);
+        m.ingest(frame.tSec, dets[i] ?? []);
+        if (frame.tSec < 8) return; // after the estimate has settled
+        for (const ball of frame.balls) {
+          const near = m.tracks
+            .filter((t) => t.status === 'active')
+            .map((t) => Math.hypot(t.xPx - ball.xPx, t.yPx - ball.yPx))
+            .sort((a, b) => a - b)[0];
+          if (near !== undefined && near < 30) {
+            sum += near;
+            n++;
+          }
+        }
+      });
+      return sum / Math.max(1, n);
+    };
+    expect(err(true)).toBeLessThan(err(false));
+  });
+});

@@ -250,6 +250,12 @@ function updateHud(mediaTimeSec: number, frameIndex: number | null): void {
     'tracks',
     `${String(live.length)} active, ${String(held.length)} held, ${String(tracker.nextTrackId - 1)} IDs issued`,
   );
+  hud.set(
+    'gravity',
+    trackerHeightPx > 0
+      ? `${tracker.gravityPxPerS2.toFixed(0)} px/s² (${(tracker.gravityPxPerS2 / trackerHeightPx).toFixed(2)} H/s², ${String(tracker.gravityFitCount)} fits)`
+      : '–',
+  );
   hud.set('tracker', Number.isNaN(trackerMs.value) ? '–' : `${trackerMs.value.toFixed(2)} ms`);
   hud.set(
     'color search',

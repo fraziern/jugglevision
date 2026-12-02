@@ -21,6 +21,13 @@ import { ColorLearner, hueDistanceDeg } from './color';
 import type { RoiRegion } from './roiSearch';
 import type { ColorSample } from '../detect/types';
 import { GravityKalman, type GravityKalmanOptions, type KalmanSnapshot } from './gravityKalman';
+import {
+  fitGravity,
+  GravityEstimator,
+  type FlightSample,
+  type GravityEstimatorOptions,
+  type GravityFitOptions,
+} from './gravityEstimate';
 
 /** One measurement of a ball's center, kept so it can be replayed. */
 interface Measurement {
@@ -118,6 +125,19 @@ export interface TrackManagerOptions {
   roiSigmaPx?: number;
   /** Options of every track's filter. */
   filter?: GravityKalmanOptions;
+  /**
+   * Fit gravity from completed flights and feed the estimate back into every filter (SPEC 2.7).
+   * `filter.gPxPerS2` is the starting value. Default false.
+   */
+  learnGravity?: boolean;
+  /** How a window of heights is fitted when `learnGravity` is on. */
+  gravityFit?: GravityFitOptions;
+  /** Length of the window of recent heights that is fitted. Default 0.35 s. */
+  gravityWindowSec?: number;
+  /** Fit at most this often per track. Default 0.1 s. */
+  gravityEverySec?: number;
+  /** How the fits are combined when `learnGravity` is on. */
+  gravityEstimate?: GravityEstimatorOptions;
 }
 
 export interface TrailPoint {
@@ -229,6 +249,10 @@ interface InternalTrack {
   /** Last matched detection. */
   lastXPx: number;
   lastYPx: number;
+  /** The most recent measured heights (`gravityWindowSec`), for the gravity fit. */
+  flight: FlightSample[];
+  /** Time of the newest sample at the last gravity fit. */
+  lastFitSec: number;
 }
 
 function boxSizePx(d: Detection): number {
@@ -269,6 +293,11 @@ export class TrackManager {
   private readonly trailBreakPx: number;
   private readonly roiSigmaPx: number;
   private readonly filterOptions: GravityKalmanOptions;
+  private readonly gravityEstimator: GravityEstimator | null;
+  private readonly gravityFit: GravityFitOptions;
+  private readonly gravityWindowSec: number;
+  private readonly gravityEverySec: number;
+  private gPxPerS2: number;
   private tracks_: InternalTrack[] = [];
   private nowSec = Number.NEGATIVE_INFINITY;
 
@@ -306,6 +335,15 @@ export class TrackManager {
     this.trailBreakPx = opts.trailBreakPx ?? 100;
     this.roiSigmaPx = opts.roiSigmaPx ?? 3;
     this.filterOptions = opts.filter ?? {};
+    this.gPxPerS2 = this.filterOptions.gPxPerS2 ?? 2400;
+    this.gravityFit = opts.gravityFit ?? {};
+    this.gravityWindowSec = opts.gravityWindowSec ?? 0.35;
+    this.gravityEverySec = opts.gravityEverySec ?? 0.1;
+    if (!(this.gravityWindowSec > 0) || !(this.gravityEverySec > 0)) {
+      throw new RangeError('gravityWindowSec and gravityEverySec must be positive');
+    }
+    this.gravityEstimator =
+      opts.learnGravity === true ? new GravityEstimator(this.gPxPerS2, opts.gravityEstimate) : null;
     for (const [name, value] of [
       ['gatePx', this.gatePx],
       ['dormantGatePx', this.dormantGatePx],
@@ -322,6 +360,16 @@ export class TrackManager {
     ] as const) {
       if (!(value > 0) || !Number.isFinite(value)) throw new RangeError(`${name} must be positive`);
     }
+  }
+
+  /** The gravity the filters use now: the estimate from flights once there is one (SPEC 2.7). */
+  get gravityPxPerS2(): number {
+    return this.gPxPerS2;
+  }
+
+  /** How many flight fits the gravity estimate rests on; 0 when it is not learned. */
+  get gravityFitCount(): number {
+    return this.gravityEstimator?.fitCount ?? 0;
   }
 
   /** The ID the next confirmed track gets. */
@@ -357,11 +405,13 @@ export class TrackManager {
         // The position is probably still about right, the velocity is not: forget the velocity.
         const v = t.kf.state;
         if (Math.hypot(v.vxPxPerS, v.vyPxPerS) > this.maxFlightSpeedPxPerS) {
+          t.flight = [];
           t.kf.init(v.xPx, v.yPx);
           t.history = [{ tSec, snap: t.kf.snapshot(), meas: [] }];
           t.sinceRestart = 0;
         }
         if (!t.held && v.yPx > this.maxYPx && v.vyPxPerS > 0) {
+          t.flight = [];
           t.status = 'dead';
           this.onEvent?.({
             kind: 'death',
@@ -388,6 +438,7 @@ export class TrackManager {
               yPx: v.yPx,
             });
           }
+          t.flight = [];
           t.status = t.held ? 'dormant' : 'dead';
         }
       }
@@ -722,6 +773,7 @@ export class TrackManager {
       t.kf.init(xPx, yPx);
     }
     t.kf.predict(lagSec);
+    this.sampleFlight(t, this.nowSec - lagSec, yPx);
     if (this.onEvent !== undefined) {
       const now = t.kf.state;
       this.onEvent({
@@ -798,6 +850,7 @@ export class TrackManager {
       else this.replayFrom(t, k);
       return false;
     }
+    if (!t.held) this.sampleFlight(t, detSec, yPx);
     if (newest) this.setTrailPoint(t, base.tSec);
     return true;
   }
@@ -871,6 +924,30 @@ export class TrackManager {
     t.held =
       spanSec >= this.holdWindowSec &&
       t.recent.every((p) => Math.hypot(p.xPx - cx, p.yPx - cy) <= this.holdRadiusPx);
+    if (t.held) t.flight = []; // at rest: the free-flight model does not apply
+  }
+
+  /**
+   * Keep a measured height for the gravity fit and, every `gravityEverySec`, fit the last
+   * `gravityWindowSec`. A window that holds a throw or a catch is not one parabola and is
+   * refused by the fit; the estimate is the median of the windows that were.
+   */
+  private sampleFlight(t: InternalTrack, tSec: number, yPx: number): void {
+    const estimator = this.gravityEstimator;
+    if (estimator === null) return;
+    t.flight.push({ tSec, yPx });
+    const newestSec = t.flight.reduce((m, s) => Math.max(m, s.tSec), tSec);
+    t.flight = t.flight.filter((s) => newestSec - s.tSec <= this.gravityWindowSec);
+    if (newestSec - t.lastFitSec < this.gravityEverySec) return;
+    t.lastFitSec = newestSec;
+    const fit = fitGravity(t.flight, this.gravityFit);
+    if (fit !== null && estimator.add(fit.gPxPerS2)) this.setGravity(estimator.gPxPerS2);
+  }
+
+  private setGravity(gPxPerS2: number): void {
+    if (gPxPerS2 === this.gPxPerS2) return;
+    this.gPxPerS2 = gPxPerS2;
+    for (const t of this.tracks_) t.kf.setGravity(gPxPerS2);
   }
 
   private miss(t: InternalTrack): void {
@@ -883,6 +960,7 @@ export class TrackManager {
     const s = t.kf.state;
     const slow = Math.hypot(s.vxPxPerS, s.vyPxPerS) < this.heldSpeedPxPerS;
     if (t.held || (slow && t.missedRounds >= 1)) {
+      t.flight = [];
       t.status = 'dormant';
     } else if (t.missedRounds >= this.maxMissedRounds) {
       t.status = 'dead';
@@ -899,7 +977,7 @@ export class TrackManager {
     sizePx: number,
   ): void {
     this.onEvent?.({ kind: 'birth', nowSec: this.nowSec, xPx, yPx });
-    const kf = new GravityKalman(this.filterOptions);
+    const kf = new GravityKalman({ ...this.filterOptions, gPxPerS2: this.gPxPerS2 });
     kf.init(xPx, yPx);
     kf.predict(lagSec);
     const learner = new ColorLearner();
@@ -927,6 +1005,8 @@ export class TrackManager {
       lastMeasYPx: yPx,
       lastXPx: xPx,
       lastYPx: yPx,
+      flight: [],
+      lastFitSec: Number.NEGATIVE_INFINITY,
     });
   }
 }
@@ -974,6 +1054,8 @@ export function trackerOptionsForFrame(heightPx: number): TrackManagerOptions {
     holdRadiusPx: 5 * s,
     heldSpeedPxPerS: 150 * s,
     minBirthScore: 0.7,
+    learnGravity: true,
+    gravityFit: { maxRmsPx: 4 * s },
     filter: { gPxPerS2: 10 * heightPx, measurementSigmaPx: 2 * s, accelSigmaPxPerS2: 400 * s },
   };
 }
