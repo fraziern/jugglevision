@@ -625,3 +625,25 @@ describe('TrackManager: impossible speeds', () => {
     expect(worstAfterAdvance).toBeLessThanOrEqual(1500 + 1e-6);
   });
 });
+
+describe('TrackManager: a measurement that needs an impossible speed', () => {
+  it('leaves a blob out when it would pull a just-restarted track to a speed no ball has', () => {
+    const m = new TrackManager({
+      filter: { gPxPerS2: 0 },
+      maxFlightSpeedPxPerS: 1000,
+      resetRadiusPx: 20,
+    });
+    for (let i = 0; i < 12; i++) {
+      m.advance(i / 60);
+      m.ingest(i / 60, [det(100, 300)]);
+    }
+    m.advance(12 / 60);
+    m.ingest(12 / 60, [det(140, 300)]); // restart: too fast to guess a velocity, so none
+    const id = m.tracks[0]?.id ?? -1;
+    m.advance(13 / 60);
+    m.applyBlob(id, 300, 300, 13 / 60); // 160 px in one frame
+    const t = m.tracks[0];
+    expect(t?.xPx).toBeLessThan(200);
+    expect(Math.hypot(t?.vxPxPerS ?? 0, t?.vyPxPerS ?? 0)).toBeLessThan(1500);
+  });
+});

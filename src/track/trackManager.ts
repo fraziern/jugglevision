@@ -484,8 +484,13 @@ export class TrackManager {
       restarted = true;
       t.recent = [];
       t.held = false;
-    } else {
-      this.measureAt(t, xPx, yPx, lagSec, undefined, true);
+    } else if (!this.measureAt(t, xPx, yPx, lagSec, undefined, true)) {
+      // Would need an impossible speed to be this ball: the detection is right, the model is
+      // not. Start over there (the trail breaks if it is far).
+      this.restartFilter(t, xPx, yPx, lagSec);
+      restarted = true;
+      t.recent = [];
+      t.held = false;
     }
     t.hits++;
     t.sinceRestart = restarted ? 0 : t.sinceRestart + 1;
@@ -571,12 +576,23 @@ export class TrackManager {
       return true;
     }
     base.meas.push({ xPx, yPx, sigmaPx });
-    if (k === t.history.length - 1 && lagSec <= 0) {
+    const newest = k === t.history.length - 1 && lagSec <= 0;
+    const before = t.kf.snapshot();
+    if (newest) {
       t.kf.update(xPx, yPx, sigmaPx); // the newest frame: no need to replay
-      this.setTrailPoint(t, base.tSec);
     } else {
       this.replayFrom(t, k);
     }
+    // Pulled to a speed no ball can have: this is another ball (or a bad blob), not a
+    // correction. Taking it would draw a straight line across the frame; leave it out.
+    const v = t.kf.state;
+    if (Math.hypot(v.vxPxPerS, v.vyPxPerS) > this.maxFlightSpeedPxPerS * 1.5) {
+      base.meas.pop();
+      if (newest) t.kf.restore(before);
+      else this.replayFrom(t, k);
+      return false;
+    }
+    if (newest) this.setTrailPoint(t, base.tSec);
     return true;
   }
 
