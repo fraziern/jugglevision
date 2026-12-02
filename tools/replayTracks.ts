@@ -9,12 +9,15 @@
  * blobs in it) that `npm run eval:tracks` scores: the share of flight frames with a stable ID and
  * the IDs issued per color.
  *
+ * PEAKS=1 also runs the peak detector (SPEC 3.1) and prints its peaks: count, rate, per-ID spacing.
+ *
  * Prints how many track IDs were issued and how many tracks are alive, per second, then how the
  * tracks that ended died (SPEC 2.6 step 0): by cause, and whether the detector still saw a box of
  * the track's class near where it ended within the next 0.5 s (the ball was there: a rebirth).
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import type { Detection } from '../src/detect/types';
+import { PeakDetector, peakOptionsForFrame, type Peak } from '../src/track/peakDetector';
 import { TrackLog } from '../src/track/trackLog';
 import { TrackManager, trackerOptionsForFrame } from '../src/track/trackManager';
 
@@ -80,6 +83,8 @@ const opts: ConstructorParameters<typeof TrackManager>[0] = {
   },
 };
 const mgr = new TrackManager(opts);
+const peakDetector = new PeakDetector(peakOptionsForFrame(dump.heightPx));
+const peaksFound: Peak[] = [];
 let issued = 0;
 const perSecond: string[] = [];
 let sumActive = 0;
@@ -105,6 +110,8 @@ dump.frames.forEach((_, i) => {
     );
   }
   const tracks = mgr.tracks;
+  if (process.env.PEAKS !== undefined)
+    peaksFound.push(...peakDetector.update(i * dt, tracks, mgr.gravityPxPerS2));
   issued = Math.max(issued, ...tracks.map((t) => t.id));
   sumActive += tracks.filter((t) => t.status === 'active').length;
   if (i % Math.round(dump.fps) === 0 && i < 20 * dump.fps) {
@@ -187,4 +194,33 @@ if (process.env.LOG_OUT !== undefined) {
       }),
     ),
   );
+}
+
+if (process.env.PEAKS !== undefined) {
+  const secs = dump.frames.length * dt;
+  console.log(
+    `peaks: ${String(peaksFound.length)} in ${secs.toFixed(0)} s (${(peaksFound.length / secs).toFixed(2)}/s), at ${dump.heightPx.toFixed(0)} px high`,
+  );
+  const byId = new Map<number, Peak[]>();
+  for (const p of peaksFound) byId.set(p.trackId, [...(byId.get(p.trackId) ?? []), p]);
+  for (const [id, ps] of [...byId].sort((a, b) => a[0] - b[0])) {
+    const gaps = ps
+      .slice(1)
+      .map((p, k) => p.tSec - (ps[k]?.tSec ?? 0))
+      .sort((a, b) => a - b);
+    const ys = ps.map((p) => p.yPx).sort((a, b) => a - b);
+    const q = (a: number[], f: number): number => a[Math.floor(f * (a.length - 1))] ?? Number.NaN;
+    if (process.env.PEAK_GAPS !== undefined) {
+      const long = ps
+        .slice(1)
+        .map((p, k) => ({ from: ps[k]?.tSec ?? 0, gap: p.tSec - (ps[k]?.tSec ?? 0) }))
+        .filter((g) => g.gap > 1.5 * q(gaps, 0.5));
+      console.log(
+        `  #${String(id)} long gaps: ${long.map((g) => `${g.from.toFixed(1)}s+${g.gap.toFixed(1)}`).join(' ')}`,
+      );
+    }
+    console.log(
+      `  #${String(id)}: ${String(ps.length)} peaks, spacing median ${q(gaps, 0.5).toFixed(2)} s (min ${q(gaps, 0).toFixed(2)}), apex y median ${q(ys, 0.5).toFixed(0)} (p10 ${q(ys, 0.1).toFixed(0)}, p90 ${q(ys, 0.9).toFixed(0)}), mean fit rms ${(ps.reduce((a, p) => a + p.rmsPx, 0) / ps.length).toFixed(1)} px`,
+    );
+  }
 }

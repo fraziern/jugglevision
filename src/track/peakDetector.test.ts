@@ -1,0 +1,329 @@
+import { describe, expect, it } from 'vitest';
+import { generateCascade, observe, seededRandom } from '../../test/synth/cascade';
+import { fitApex, PeakDetector, peakOptionsForFrame, type Peak } from './peakDetector';
+import { TrackManager, type Track, type TrailPoint, type TrackStatus } from './trackManager';
+
+const gPxPerS2 = 2400;
+const fps = 60;
+
+/** A track view with just what the detector reads. */
+function track(id: number, trail: TrailPoint[], status: TrackStatus = 'active'): Track {
+  const last = trail[trail.length - 1];
+  return {
+    id,
+    status,
+    classId: 1,
+    xPx: last?.xPx ?? 0,
+    yPx: last?.yPx ?? 0,
+    vxPxPerS: 0,
+    vyPxPerS: 0,
+    color: null,
+    sinceRestart: 10,
+    hits: 10,
+    missedRounds: 0,
+    coastSec: 0,
+    trail,
+  };
+}
+
+/** One throw from (x0, y0): leaves at t = 0 with vy0 < 0, apex at t = -vy0 / g. */
+function flight(
+  tSec: number,
+  opts: { vxPxPerS?: number; apexAtSec?: number; x0?: number; y0?: number } = {},
+): { xPx: number; yPx: number } {
+  const apexAt = opts.apexAtSec ?? 0.42;
+  const vy0 = -gPxPerS2 * apexAt;
+  return {
+    xPx: (opts.x0 ?? 500) + (opts.vxPxPerS ?? 350) * tSec,
+    yPx: (opts.y0 ?? 600) + vy0 * tSec + 0.5 * gPxPerS2 * tSec * tSec,
+  };
+}
+
+/** Feeds a trail of a flight frame by frame (as the tracker's 1 s trail would grow); returns the peaks. */
+function runFlight(
+  noiseSigmaPx: number,
+  seed: number,
+  opts: { vxPxPerS?: number; apexAtSec?: number; durationSec?: number } = {},
+  detector = new PeakDetector(),
+): Peak[] {
+  const rand = seededRandom(seed);
+  const gauss = (): number =>
+    Math.sqrt(-2 * Math.log(rand() + 1e-12)) * Math.cos(2 * Math.PI * rand());
+  const trail: TrailPoint[] = [];
+  const peaks: Peak[] = [];
+  const frames = Math.round((opts.durationSec ?? 1) * fps);
+  for (let i = 0; i < frames; i++) {
+    const t = i / fps;
+    const p = flight(t, opts);
+    trail.push({
+      tSec: t,
+      xPx: p.xPx + noiseSigmaPx * gauss(),
+      yPx: p.yPx + noiseSigmaPx * gauss(),
+      ...(i === 0 ? { gap: true } : {}),
+    });
+    peaks.push(...detector.update(t, [track(1, [...trail])], gPxPerS2));
+  }
+  return peaks;
+}
+
+describe('fitApex', () => {
+  it('finds the exact apex of a noiseless parabola', () => {
+    const points = Array.from({ length: 12 }, (_, i) => {
+      const t = i / fps;
+      return { tSec: t, ...flight(t, { apexAtSec: 0.4, vxPxPerS: -200 }) };
+    });
+    const fit = fitApex(points, gPxPerS2);
+    expect(fit).not.toBeNull();
+    expect(fit?.tSec).toBeCloseTo(0.4, 9);
+    const apex = flight(0.4, { apexAtSec: 0.4, vxPxPerS: -200 });
+    expect(fit?.yPx).toBeCloseTo(apex.yPx, 6);
+    expect(fit?.xPx).toBeCloseTo(apex.xPx, 6);
+    expect(fit?.rmsPx).toBeLessThan(1e-6);
+  });
+
+  it('finds an apex that lies after the last sample, and one before the first', () => {
+    const rising = Array.from({ length: 8 }, (_, i) => ({
+      tSec: i / fps,
+      ...flight(i / fps),
+    }));
+    expect(fitApex(rising, gPxPerS2)?.tSec).toBeCloseTo(0.42, 9);
+    const falling = Array.from({ length: 8 }, (_, i) => ({
+      tSec: 0.6 + i / fps,
+      ...flight(0.6 + i / fps),
+    }));
+    expect(fitApex(falling, gPxPerS2)?.tSec).toBeCloseTo(0.42, 9);
+  });
+
+  it('refuses too few points, no time span, and non-positive gravity', () => {
+    const p = { tSec: 0, xPx: 0, yPx: 0 };
+    expect(fitApex([p, p, p], gPxPerS2)).toBeNull();
+    expect(fitApex(Array(8).fill(p), gPxPerS2)).toBeNull();
+    const pts = Array.from({ length: 8 }, (_, i) => ({ tSec: i / fps, xPx: 0, yPx: i }));
+    expect(fitApex(pts, 0)).toBeNull();
+    expect(fitApex(pts, -5)).toBeNull();
+  });
+});
+
+describe('PeakDetector: one flight', () => {
+  it('reports one peak with the exact apex, within a frame of it, with no noise', () => {
+    const peaks = runFlight(0, 1);
+    expect(peaks).toHaveLength(1);
+    const apex = flight(0.42);
+    const [peak] = peaks;
+    expect(peak?.tSec).toBeCloseTo(0.42, 6);
+    expect(Math.hypot((peak?.xPx ?? 0) - apex.xPx, (peak?.yPx ?? 0) - apex.yPx)).toBeLessThan(0.5);
+    expect(peak?.trackId).toBe(1);
+    expect(peak?.classId).toBe(1);
+    // Detected at the first frame at or after the apex, so the feedback latency is about a frame.
+    expect((peak?.detectedSec ?? 0) - (peak?.tSec ?? 0)).toBeLessThan(1.5 / fps);
+    expect((peak?.detectedSec ?? 0) - (peak?.tSec ?? 0)).toBeGreaterThanOrEqual(0);
+  });
+
+  it('is within a ball radius with 2 px of noise, and never reports twice', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+      const peaks = runFlight(2, seed);
+      expect(peaks).toHaveLength(1);
+      const apex = flight(0.42);
+      const [peak] = peaks;
+      expect(Math.hypot((peak?.xPx ?? 0) - apex.xPx, (peak?.yPx ?? 0) - apex.yPx)).toBeLessThan(10);
+    }
+  });
+
+  it('handles a short throw (apex 0.25 s after the throw) and a leftward one', () => {
+    for (const opts of [{ apexAtSec: 0.25 }, { vxPxPerS: -400 }]) {
+      const peaks = runFlight(0, 1, opts);
+      expect(peaks).toHaveLength(1);
+      expect(peaks[0]?.tSec).toBeCloseTo(opts.apexAtSec ?? 0.42, 6);
+    }
+  });
+
+  it('does not report a ball that is only falling', () => {
+    const detector = new PeakDetector();
+    const trail: TrailPoint[] = [];
+    const peaks: Peak[] = [];
+    for (let i = 0; i < 40; i++) {
+      const t = 0.6 + i / fps; // already past the apex when the track starts
+      trail.push({ tSec: t, ...flight(t), ...(i === 0 ? { gap: true } : {}) });
+      peaks.push(...detector.update(t, [track(1, [...trail])], gPxPerS2));
+    }
+    expect(peaks).toHaveLength(0);
+  });
+
+  it('does not report a held ball, a dormant or unconfirmed track, or a bad fit', () => {
+    const still: TrailPoint[] = Array.from({ length: 40 }, (_, i) => ({
+      tSec: i / fps,
+      xPx: 300,
+      yPx: 500,
+    }));
+    const detector = new PeakDetector();
+    const flightTrail: TrailPoint[] = Array.from({ length: 40 }, (_, i) => ({
+      tSec: i / fps,
+      ...flight(i / fps),
+    }));
+    for (let i = 8; i < 40; i++) {
+      const t = i / fps;
+      const upTo = (trail: TrailPoint[]): TrailPoint[] => trail.slice(0, i + 1);
+      expect(detector.update(t, [track(1, upTo(still))], gPxPerS2)).toEqual([]);
+      expect(detector.update(t, [track(2, upTo(flightTrail), 'dormant')], gPxPerS2)).toEqual([]);
+      expect(detector.update(t, [track(2, upTo(flightTrail), 'tentative')], gPxPerS2)).toEqual([]);
+      expect(detector.update(t, [track(0, upTo(flightTrail))], gPxPerS2)).toEqual([]);
+    }
+  });
+
+  it('does not report across a gap: a throw or catch inside the window is not one parabola', () => {
+    const detector = new PeakDetector();
+    const peaks: Peak[] = [];
+    const trail: TrailPoint[] = [];
+    // The ball rises and falls, but the filter restarts (gap) every 3 frames with a jump.
+    for (let i = 0; i < 40; i++) {
+      const t = i / fps;
+      const p = flight(t);
+      const jump = i % 3 === 0 ? 40 : 0;
+      trail.push({
+        tSec: t,
+        xPx: p.xPx + jump,
+        yPx: p.yPx + jump,
+        ...(i % 3 === 0 ? { gap: true } : {}),
+      });
+      peaks.push(...detector.update(t, [track(1, [...trail])], gPxPerS2));
+    }
+    expect(peaks).toHaveLength(0);
+  });
+
+  it('reports a second peak for a second throw of the same track', () => {
+    const detector = new PeakDetector();
+    const peaks: Peak[] = [];
+    for (let throwNo = 0; throwNo < 3; throwNo++) {
+      const trail: TrailPoint[] = [];
+      for (let i = 0; i < 50; i++) {
+        const t = throwNo * 1 + i / fps;
+        const p = flight(i / fps);
+        trail.push({ tSec: t, xPx: p.xPx, yPx: p.yPx, ...(i === 0 ? { gap: true } : {}) });
+        peaks.push(...detector.update(t, [track(1, [...trail])], gPxPerS2));
+      }
+    }
+    expect(peaks).toHaveLength(3);
+    expect(peaks.map((p) => p.tSec)).toEqual([
+      expect.closeTo(0.42, 5),
+      expect.closeTo(1.42, 5),
+      expect.closeTo(2.42, 5),
+    ]);
+  });
+
+  it('forgets a track that disappears, and reset forgets all', () => {
+    const detector = new PeakDetector();
+    const trail: TrailPoint[] = [];
+    for (let i = 0; i < 12; i++) {
+      trail.push({ tSec: i / fps, ...flight(i / fps), ...(i === 0 ? { gap: true } : {}) });
+      detector.update(i / fps, [track(1, [...trail])], gPxPerS2);
+    }
+    detector.update(12 / fps, [], gPxPerS2); // gone: its "seen rising" is forgotten
+    detector.reset();
+    // Only the falling half from here on: nothing may be reported.
+    const late: TrailPoint[] = [];
+    const peaks: Peak[] = [];
+    for (let i = 0; i < 30; i++) {
+      const t = 0.5 + i / fps;
+      late.push({ tSec: t, ...flight(t), ...(i === 0 ? { gap: true } : {}) });
+      peaks.push(...detector.update(t, [track(1, [...late])], gPxPerS2));
+    }
+    expect(peaks).toEqual([]);
+  });
+
+  it('validates its options', () => {
+    expect(() => new PeakDetector({ windowsSec: [] })).toThrow(RangeError);
+    expect(() => new PeakDetector({ windowsSec: [0.3, -1] })).toThrow(RangeError);
+    expect(() => new PeakDetector({ maxRmsPx: 0 })).toThrow(RangeError);
+    expect(() => new PeakDetector({ minSamples: Number.NaN })).toThrow(RangeError);
+    expect(() => new PeakDetector().update(Number.NaN, [], gPxPerS2)).toThrow(RangeError);
+    expect(peakOptionsForFrame(1080).maxRmsPx).toBeCloseTo(6);
+    expect(() => peakOptionsForFrame(0)).toThrow(RangeError);
+  });
+});
+
+describe('PeakDetector: through the tracker on a synthetic 3-ball cascade', () => {
+  /** Runs a cascade through TrackManager + PeakDetector; returns the detected and the exact peaks. */
+  function run(opts: {
+    noiseSigmaPx: number;
+    dropProb: number;
+    seed: number;
+    durationSec?: number;
+  }) {
+    const cascade = generateCascade({ durationSec: opts.durationSec ?? 30, fps });
+    const dets = observe(cascade.frames, {
+      noiseSigmaPx: opts.noiseSigmaPx,
+      dropProb: opts.dropProb,
+      seed: opts.seed,
+    });
+    const mgr = new TrackManager();
+    const detector = new PeakDetector();
+    const found: Peak[] = [];
+    cascade.frames.forEach((frame, i) => {
+      mgr.advance(frame.tSec);
+      mgr.ingest(frame.tSec, dets[i] ?? []);
+      found.push(...detector.update(frame.tSec, mgr.tracks, mgr.gravityPxPerS2));
+    });
+    // Skip the first seconds (births, gravity settling) and the last (no time to detect).
+    const exact = cascade.peaks.filter((p) => p.tSec > 2 && p.tSec < (opts.durationSec ?? 30) - 1);
+    return { found, exact };
+  }
+
+  /** Detected peaks within `windowSec` of an exact one, nearest first. */
+  function nearby(found: Peak[], exact: { tSec: number }, windowSec = 0.15): Peak[] {
+    return found
+      .filter((p) => Math.abs(p.tSec - exact.tSec) <= windowSec)
+      .sort((a, b) => Math.abs(a.tSec - exact.tSec) - Math.abs(b.tSec - exact.tSec));
+  }
+
+  it('noiseless: every throw has one peak within 0.5 px and no double peaks', () => {
+    const { found, exact } = run({ noiseSigmaPx: 0, dropProb: 0, seed: 1 });
+    expect(exact.length).toBeGreaterThan(60);
+    let worstPx = 0;
+    let missing = 0;
+    for (const e of exact) {
+      const near = nearby(found, e);
+      expect(near.length).toBeLessThanOrEqual(1);
+      const p = near[0];
+      if (p === undefined) {
+        missing++;
+        continue;
+      }
+      worstPx = Math.max(worstPx, Math.hypot(p.xPx - e.xPx, p.yPx - e.yPx));
+    }
+    expect(missing / exact.length).toBeLessThan(0.05);
+    expect(worstPx).toBeLessThan(0.5);
+  });
+
+  it('noisy (2 px) with 30% dropped detections: within a ball radius, no double peaks', () => {
+    for (const seed of [1, 2, 3, 4]) {
+      const { found, exact } = run({ noiseSigmaPx: 2, dropProb: 0.3, seed });
+      let missing = 0;
+      const errors: number[] = [];
+      for (const e of exact) {
+        const near = nearby(found, e);
+        expect(near.length).toBeLessThanOrEqual(1);
+        const p = near[0];
+        if (p === undefined) missing++;
+        else errors.push(Math.hypot(p.xPx - e.xPx, p.yPx - e.yPx));
+      }
+      expect(missing / exact.length).toBeLessThan(0.1);
+      expect(Math.max(...errors)).toBeLessThan(10);
+      // Nothing reported that is not near a real apex.
+      const stray = found.filter(
+        (p) => p.tSec > 2 && p.tSec < 29 && !exact.some((e) => Math.abs(p.tSec - e.tSec) <= 0.15),
+      );
+      expect(stray.length).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it('reports each peak about a frame after the apex, so feedback can stay under 100 ms', () => {
+    const { found, exact } = run({ noiseSigmaPx: 2, dropProb: 0.3, seed: 2 });
+    const lags = exact
+      .map((e) => nearby(found, e)[0])
+      .filter((p): p is Peak => p !== undefined)
+      .map((p) => p.detectedSec - p.tSec)
+      .sort((a, b) => a - b);
+    const p95 = lags[Math.floor(0.95 * (lags.length - 1))] ?? Infinity;
+    expect(p95).toBeLessThan(0.1);
+  });
+});
