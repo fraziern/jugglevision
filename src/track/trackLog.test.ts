@@ -39,6 +39,40 @@ describe('TrackLog', () => {
     expect(records[2]).not.toHaveProperty('cls');
   });
 
+  it('records a peak with its outcome, and the target it was scored against', () => {
+    const log = new TrackLog();
+    const peak = {
+      trackId: 3,
+      classId: 1,
+      tSec: 4.12345,
+      xPx: 700.44,
+      yPx: 210.06,
+      detectedSec: 4.1349,
+      rmsPx: 1.234,
+      samples: 20,
+    };
+    log.peak(peak, 'hit', { xPx: 690, yPx: 200, radiusPx: 40.04, distPx: 14.5 });
+    log.peak(peak, 'low');
+    const [hit, low] = log.toJSON(meta).records;
+    expect(hit).toEqual({
+      k: 'p',
+      t: 4.123,
+      det: 4.135,
+      id: 3,
+      cls: 1,
+      x: 700.4,
+      y: 210.1,
+      rms: 1.2,
+      res: 'hit',
+      tx: 690,
+      ty: 200,
+      r: 40,
+      d: 14.5,
+    });
+    expect(low).toMatchObject({ k: 'p', res: 'low' });
+    expect(low).not.toHaveProperty('tx');
+  });
+
   it('keeps only the most recent records', () => {
     const log = new TrackLog(100);
     for (let i = 0; i < 250; i++) log.note(i, 'x');

@@ -110,7 +110,7 @@ dump.frames.forEach((_, i) => {
     );
   }
   const tracks = mgr.tracks;
-  if (process.env.PEAKS !== undefined)
+  if (process.env.PEAKS !== undefined || process.env.PEAK_CHECK !== undefined)
     peaksFound.push(...peakDetector.update(i * dt, tracks, mgr.gravityPxPerS2));
   issued = Math.max(issued, ...tracks.map((t) => t.id));
   sumActive += tracks.filter((t) => t.status === 'active').length;
@@ -193,6 +193,61 @@ if (process.env.LOG_OUT !== undefined) {
         options: {},
       }),
     ),
+  );
+}
+
+/**
+ * PEAK_CHECK=1: how far each peak is from the ball the detector saw at that moment. For each peak
+ * it takes the detected box of the peak's color class nearest to the peak position, on the frames
+ * around its time (the dump has every frame), and reports the offset in px and as a share of that
+ * box's width. Near the apex the ball hardly moves, so a good peak is within a detection's noise.
+ */
+if (process.env.PEAK_CHECK !== undefined) {
+  const rows: {
+    dx: number;
+    dy: number;
+    dist: number;
+    widthPx: number;
+    tSec: number;
+    cls: number;
+  }[] = [];
+  let unmatched = 0;
+  for (const peak of peaksFound) {
+    const f0 = Math.round(peak.tSec / dt);
+    let best: { dx: number; dy: number; dist: number; widthPx: number } | null = null;
+    for (const f of [f0 - 1, f0, f0 + 1]) {
+      for (const b of dump.frames[f] ?? []) {
+        if ((b[4] ?? 0) < minScore || (b[5] ?? -1) !== peak.classId) continue;
+        const cx = ((b[0] ?? 0) + (b[2] ?? 0)) / 2;
+        const cy = ((b[1] ?? 0) + (b[3] ?? 0)) / 2;
+        const dist = Math.hypot(cx - peak.xPx, cy - peak.yPx);
+        if (best === null || dist < best.dist) {
+          best = { dx: peak.xPx - cx, dy: peak.yPx - cy, dist, widthPx: (b[2] ?? 0) - (b[0] ?? 0) };
+        }
+      }
+    }
+    if (best === null || best.dist > 0.2 * dump.heightPx) unmatched++;
+    else rows.push({ ...best, tSec: peak.tSec, cls: peak.classId });
+  }
+  const q = (a: number[], f: number): number => {
+    const v = [...a].sort((x, y) => x - y);
+    return v[Math.floor(f * (v.length - 1))] ?? Number.NaN;
+  };
+  const dist = rows.map((r) => r.dist);
+  const rel = rows.map((r) => r.dist / r.widthPx);
+  const dys = rows.map((r) => r.dy);
+  const dxs = rows.map((r) => r.dx);
+  console.log(
+    `peak check: ${String(rows.length)} peaks matched to a detected ball (${String(unmatched)} with none within 0.2 H)`,
+  );
+  console.log(
+    `  distance px: median ${q(dist, 0.5).toFixed(1)}, p90 ${q(dist, 0.9).toFixed(1)}, max ${q(dist, 1).toFixed(1)}; as share of ball width: median ${q(rel, 0.5).toFixed(2)}, p90 ${q(rel, 0.9).toFixed(2)}; ball width median ${q(
+      rows.map((r) => r.widthPx),
+      0.5,
+    ).toFixed(0)} px`,
+  );
+  console.log(
+    `  signed dy (peak − ball, + is lower): median ${q(dys, 0.5).toFixed(1)}, p10 ${q(dys, 0.1).toFixed(1)}, p90 ${q(dys, 0.9).toFixed(1)}; dx median ${q(dxs, 0.5).toFixed(1)}, p10 ${q(dxs, 0.1).toFixed(1)}, p90 ${q(dxs, 0.9).toFixed(1)}`,
   );
 }
 

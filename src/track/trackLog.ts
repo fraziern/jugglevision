@@ -13,6 +13,7 @@
  *  - `n` a note: a seek or jump, or the moment the log was saved.
  * It keeps the most recent `maxRecords`, dropping the oldest in blocks.
  */
+import type { Peak } from './peakDetector';
 import type { Track, TrackEvent, TrackStatus } from './trackManager';
 
 export type LogRecord =
@@ -28,7 +29,27 @@ export type LogRecord =
       px: number | null;
     }
   | ({ k: 'e' } & Record<string, number | string | boolean>)
-  | { k: 'n'; t: number; what: string };
+  | { k: 'n'; t: number; what: string }
+  | {
+      /** A peak (SPEC 3.1): apex time, when it was detected, where, and what scoring did with it. */
+      k: 'p';
+      t: number;
+      det: number;
+      id: number;
+      cls: number;
+      x: number;
+      y: number;
+      rms: number;
+      res: PeakOutcome;
+      /** The target it was scored against (hit, miss), and the distance to its center. */
+      tx?: number;
+      ty?: number;
+      r?: number;
+      d?: number;
+    };
+
+/** What scoring did with a peak: hit, miss, ignored as a low pass, or not scored (targets off). */
+export type PeakOutcome = 'hit' | 'miss' | 'low' | 'off';
 
 /** `[id, x, y, vx, vy, status, coastSec]`, positions in px, velocities in px/s, rounded. */
 export type LogTrack = [number, number, number, number, number, string, number];
@@ -136,6 +157,33 @@ export class TrackLog {
       rounded[key] = typeof value === 'number' ? round(value, key.endsWith('Sec') ? 3 : 0) : value;
     }
     this.add(rounded as LogRecord);
+  }
+
+  /** A peak and its outcome; `target` is the circle it was scored against, if it was. */
+  peak(
+    peak: Peak,
+    outcome: PeakOutcome,
+    target?: { xPx: number; yPx: number; radiusPx: number; distPx: number },
+  ): void {
+    this.add({
+      k: 'p',
+      t: round(peak.tSec, 3),
+      det: round(peak.detectedSec, 3),
+      id: peak.trackId,
+      cls: peak.classId,
+      x: round(peak.xPx, 1),
+      y: round(peak.yPx, 1),
+      rms: round(peak.rmsPx, 1),
+      res: outcome,
+      ...(target === undefined
+        ? {}
+        : {
+            tx: round(target.xPx, 1),
+            ty: round(target.yPx, 1),
+            r: round(target.radiusPx, 1),
+            d: round(target.distPx, 1),
+          }),
+    });
   }
 
   note(tSec: number, what: string): void {

@@ -79,6 +79,8 @@ const audio = new AudioFeedback();
 const peakLatencyMs = new Ema(0.2);
 /** The last scored peak, for the HUD. */
 let lastResultText = '–';
+/** Peaks since the source started, by what scoring did with them (HUD `peaks`). */
+const peakCounts = { hit: 0, miss: 0, low: 0, off: 0 };
 const roiClient = new RoiClient();
 /** Dev only: `?opts={"resetRadiusPx":30}` overrides tracker options, to try values on a clip. */
 const devTrackerOptions: TrackManagerOptions = import.meta.env.DEV
@@ -339,11 +341,27 @@ scheduler.onFrame((frame) => {
 function scorePeaks(tSec: number): { tSec: number }[] {
   const peaks = peakDetector.update(tSec, tracker.tracks, tracker.gravityPxPerS2);
   const pair = targets.circles;
-  if (pair === null || !targetsToggle.checked || boxToggle.checked) return [];
+  const scoring = pair !== null && targetsToggle.checked && !boxToggle.checked;
   const scored: { tSec: number }[] = [];
   for (const peak of peaks) {
+    if (!scoring) {
+      peakCounts.off++;
+      trackLog.peak(peak, 'off');
+      continue;
+    }
     const result = evaluatePeak(peak, pair);
-    if (result === null) continue; // a low pass
+    if (result === null) {
+      peakCounts.low++; // a low pass
+      trackLog.peak(peak, 'low');
+      continue;
+    }
+    peakCounts[result.hit ? 'hit' : 'miss']++;
+    trackLog.peak(peak, result.hit ? 'hit' : 'miss', {
+      xPx: peak.xPx - result.dxPx,
+      yPx: peak.yPx - result.dyPx,
+      radiusPx: result.radiusPx,
+      distPx: result.distPx,
+    });
     feedback.add(result);
     if (result.hit) audio.playHit(result.score);
     // The side as drawn: the mirrored display swaps the video-space sides.
@@ -383,6 +401,10 @@ function updateHud(mediaTimeSec: number, frameIndex: number | null): void {
       : '–',
   );
   hud.set('last peak (screen side)', lastResultText);
+  hud.set(
+    'peaks',
+    `${String(peakCounts.hit)} hit, ${String(peakCounts.miss)} miss, ${String(peakCounts.low)} low pass, ${String(peakCounts.off)} not scored`,
+  );
   hud.set(
     'peak lag (detect + frame)',
     Number.isNaN(peakLatencyMs.value) ? '–' : `${peakLatencyMs.value.toFixed(0)} ms`,
@@ -460,6 +482,7 @@ function deactivate(): void {
   feedback.clear();
   peakLatencyMs.reset();
   lastResultText = '–';
+  peakCounts.hit = peakCounts.miss = peakCounts.low = peakCounts.off = 0;
   detection.clearResults();
   tracker.reset();
   tracker.resetGravity(); // another source, another camera setup

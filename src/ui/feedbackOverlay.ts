@@ -36,6 +36,19 @@ export function drawFeedback(
         ctx.strokeStyle = '#fff';
         ctx.stroke();
       }
+      // Where the peak really was, to compare with the ball: the ball's center, not its body, is scored.
+      const dot = fadeAlpha(ageSec, missMarkerSec);
+      if (dot > 0) {
+        ctx.globalAlpha = dot;
+        ctx.fillStyle = '#fff';
+        ctx.strokeStyle = '#000';
+        ctx.lineWidth = Math.max(1, lineWidth / 2);
+        ctx.beginPath();
+        ctx.arc(entry.peakXPx, entry.peakYPx, Math.max(3, view.heightPx / 200), 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.stroke();
+        ctx.lineWidth = lineWidth;
+      }
       const popup = fadeAlpha(ageSec, popupSec);
       if (popup > 0) {
         // Rises by a target radius over its life.
