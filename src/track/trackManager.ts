@@ -186,14 +186,27 @@ export type TrackEvent =
       yPx: number;
       offPathPx: number;
     }
-  | { kind: 'birth'; nowSec: number; xPx: number; yPx: number }
+  | { kind: 'birth'; nowSec: number; xPx: number; yPx: number; classId: number }
   | {
       kind: 'death';
-      reason: 'coast' | 'fell';
+      /**
+       * coast: no detection or blob for too long; fell: predicted off the bottom; tentative: a
+       * candidate that missed a round (not confirmed, so it never had an ID: id is 0);
+       * missed: an active track that missed maxMissedRounds rounds; dormant: a held ball unseen
+       * for dormantTimeoutSec.
+       */
+      reason: 'coast' | 'fell' | 'tentative' | 'missed' | 'dormant';
       nowSec: number;
       id: number;
       xPx: number;
       yPx: number;
+      /** The class of the last matched box, and the speed when it died. */
+      classId: number;
+      speedPxPerS: number;
+      /** Seconds since a detection or blob last matched it, and where that was. */
+      unseenSec: number;
+      lastXPx: number;
+      lastYPx: number;
     };
 
 export interface Track {
@@ -439,6 +452,11 @@ export class TrackManager {
             id: t.id,
             xPx: v.xPx,
             yPx: v.yPx,
+            classId: t.classId,
+            speedPxPerS: Math.hypot(v.vxPxPerS, v.vyPxPerS),
+            unseenSec: tSec - Math.max(t.lastHitSec, t.lastBlobSec),
+            lastXPx: t.lastXPx,
+            lastYPx: t.lastYPx,
           });
         }
         // No detection for too long (the detector stalled or lost the ball): a model that
@@ -455,6 +473,11 @@ export class TrackManager {
               id: t.id,
               xPx: v.xPx,
               yPx: v.yPx,
+              classId: t.classId,
+              speedPxPerS: Math.hypot(v.vxPxPerS, v.vyPxPerS),
+              unseenSec: tSec - Math.max(t.lastHitSec, t.lastBlobSec),
+              lastXPx: t.lastXPx,
+              lastYPx: t.lastYPx,
             });
           }
           t.flight = [];
@@ -696,11 +719,14 @@ export class TrackManager {
         this.birth(p.xPx, p.yPx, p.d.classId, detTSec, lagSec, p.d.color, boxSizePx(p.d));
       });
 
-    this.tracks_ = this.tracks_.filter(
-      (t) =>
-        t.status !== 'dead' &&
-        !(t.status === 'dormant' && this.nowSec - t.lastHitSec > this.dormantTimeoutSec),
-    );
+    this.tracks_ = this.tracks_.filter((t) => {
+      if (t.status === 'dead') return false;
+      if (t.status === 'dormant' && this.nowSec - t.lastHitSec > this.dormantTimeoutSec) {
+        this.emitDeath(t, 'dormant');
+        return false;
+      }
+      return true;
+    });
   }
 
   private hit(
@@ -975,6 +1001,7 @@ export class TrackManager {
   private miss(t: InternalTrack): void {
     t.missedRounds++;
     if (t.status === 'tentative') {
+      this.emitDeath(t, 'tentative');
       t.status = 'dead';
       return;
     }
@@ -985,8 +1012,27 @@ export class TrackManager {
       t.flight = [];
       t.status = 'dormant';
     } else if (t.missedRounds >= this.maxMissedRounds) {
+      this.emitDeath(t, 'missed');
       t.status = 'dead';
     }
+  }
+
+  private emitDeath(t: InternalTrack, reason: 'tentative' | 'missed' | 'dormant'): void {
+    if (this.onEvent === undefined) return;
+    const v = t.kf.state;
+    this.onEvent({
+      kind: 'death',
+      reason,
+      nowSec: this.nowSec,
+      id: t.id,
+      xPx: v.xPx,
+      yPx: v.yPx,
+      classId: t.classId,
+      speedPxPerS: Math.hypot(v.vxPxPerS, v.vyPxPerS),
+      unseenSec: this.nowSec - Math.max(t.lastHitSec, t.lastBlobSec),
+      lastXPx: t.lastXPx,
+      lastYPx: t.lastYPx,
+    });
   }
 
   private birth(
@@ -998,7 +1044,7 @@ export class TrackManager {
     color: ColorSample | undefined,
     sizePx: number,
   ): void {
-    this.onEvent?.({ kind: 'birth', nowSec: this.nowSec, xPx, yPx });
+    this.onEvent?.({ kind: 'birth', nowSec: this.nowSec, xPx, yPx, classId });
     const kf = new GravityKalman({ ...this.filterOptions, gPxPerS2: this.gPxPerS2 });
     kf.init(xPx, yPx);
     kf.predict(lagSec);

@@ -4,7 +4,12 @@
  *
  *   npx vite-node tools/replayTracks.ts -- <dets.json> [everyFrames=3] [latencyFrames=1]
  *
- * Prints how many track IDs were issued and how many tracks are alive, per second.
+ * MIN_SCORE=<s> drops boxes below that score first (default 0.25; dumps may hold fainter ones),
+ * TRACK_OPTS=<json> sets tracker options.
+ *
+ * Prints how many track IDs were issued and how many tracks are alive, per second, then how the
+ * tracks that ended died (SPEC 2.6 step 0): by cause, and whether the detector still saw a box of
+ * the track's class near where it ended within the next 0.5 s (the ball was there: a rebirth).
  */
 import { readFileSync } from 'node:fs';
 import type { Detection } from '../src/detect/types';
@@ -30,9 +35,42 @@ const toDet = (b: number[]): Detection => ({
   classId: b[5] ?? 0,
 });
 
+const minScore = Number(process.env.MIN_SCORE ?? 0.25);
+const reachPx = 1.5 * (trackerOptionsForFrame(dump.heightPx).gatePx ?? 60);
+interface Death {
+  reason: string;
+  id: number;
+  classId: number;
+  tSec: number;
+  xPx: number;
+  yPx: number;
+  speedPxPerS: number;
+  unseenSec: number;
+  lastXPx: number;
+  lastYPx: number;
+}
+const deaths: Death[] = [];
+const births: { tSec: number; xPx: number; yPx: number; classId: number }[] = [];
 const opts: ConstructorParameters<typeof TrackManager>[0] = {
   ...trackerOptionsForFrame(dump.heightPx),
   ...(JSON.parse(process.env.TRACK_OPTS ?? '{}') as object),
+  onEvent: (e) => {
+    if (e.kind === 'death') {
+      deaths.push({
+        reason: e.reason,
+        id: e.id,
+        classId: e.classId,
+        tSec: e.nowSec,
+        xPx: e.xPx,
+        yPx: e.yPx,
+        speedPxPerS: e.speedPxPerS,
+        unseenSec: e.unseenSec,
+        lastXPx: e.lastXPx,
+        lastYPx: e.lastYPx,
+      });
+    } else if (e.kind === 'birth')
+      births.push({ tSec: e.nowSec, xPx: e.xPx, yPx: e.yPx, classId: e.classId });
+  },
 };
 const mgr = new TrackManager(opts);
 let issued = 0;
@@ -41,7 +79,8 @@ let sumActive = 0;
 dump.frames.forEach((_, i) => {
   mgr.advance(i * dt);
   const j = i - latency;
-  if (j >= 0 && j % every === 0) mgr.ingest(j * dt, (dump.frames[j] ?? []).map(toDet));
+  if (j >= 0 && j % every === 0)
+    mgr.ingest(j * dt, (dump.frames[j] ?? []).filter((b) => (b[4] ?? 0) >= minScore).map(toDet));
   const tracks = mgr.tracks;
   issued = Math.max(issued, ...tracks.map((t) => t.id));
   sumActive += tracks.filter((t) => t.status === 'active').length;
@@ -57,3 +96,57 @@ const seconds = dump.frames.length * dt;
 console.log(
   `every=${String(every)} latency=${String(latency)}: ${String(issued)} ids in ${seconds.toFixed(0)} s (${(issued / seconds).toFixed(2)}/s), mean active ${(sumActive / dump.frames.length).toFixed(2)}`,
 );
+
+/** Was a box of this class near the point in the 0.5 s after `tSec` (the ball was still visible)? */
+function ballStillThere(d: Death): boolean {
+  const from = Math.max(0, Math.floor(d.tSec / dt) - 1);
+  const to = Math.min(dump.frames.length - 1, Math.ceil((d.tSec + 0.5) / dt));
+  for (let f = from; f <= to; f++) {
+    for (const b of dump.frames[f] ?? []) {
+      if ((b[4] ?? 0) < minScore || (b[5] ?? -1) !== d.classId) continue;
+      const cx = ((b[0] ?? 0) + (b[2] ?? 0)) / 2;
+      const cy = ((b[1] ?? 0) + (b[3] ?? 0)) / 2;
+      if (Math.hypot(cx - d.xPx, cy - d.yPx) <= reachPx) return true;
+    }
+  }
+  return false;
+}
+const reasons = [...new Set(deaths.map((d) => d.reason))].sort();
+console.log(
+  'deaths by cause (confirmed = had an ID; seen = a box of its class within ' +
+    reachPx.toFixed(0) +
+    ' px in the next 0.5 s; reborn = a new track within 0.6 s and 2x that reach):',
+);
+for (const r of reasons) {
+  const ds = deaths.filter((d) => d.reason === r);
+  const confirmed = ds.filter((d) => d.id > 0);
+  const seen = confirmed.filter(ballStillThere).length;
+  const reborn = confirmed.filter((d) =>
+    births.some(
+      (b) =>
+        b.tSec >= d.tSec &&
+        b.tSec <= d.tSec + 0.6 &&
+        Math.hypot(b.xPx - d.xPx, b.yPx - d.yPx) <= 2 * reachPx,
+    ),
+  ).length;
+  const speed =
+    confirmed.length === 0
+      ? 0
+      : confirmed.reduce((a, d) => a + d.speedPxPerS, 0) / confirmed.length;
+  console.log(
+    `  ${r.padEnd(10)} total ${String(ds.length).padStart(4)}  confirmed ${String(confirmed.length).padStart(3)}  seen ${String(seen).padStart(3)}  reborn ${String(reborn).padStart(3)}  mean speed ${speed.toFixed(0)} px/s`,
+  );
+}
+if (process.env.DEATH_LIST !== undefined) {
+  console.log(
+    'confirmed deaths: time, reason, class, x, y (frame height ' +
+      String(dump.heightPx) +
+      '), next birth after it (dt s, x, y)',
+  );
+  for (const d of deaths.filter((x) => x.id > 0)) {
+    const nb = births.find((b) => b.tSec > d.tSec);
+    console.log(
+      `  t=${d.tSec.toFixed(2)} ${d.reason} cls=${String(d.classId)} x=${d.xPx.toFixed(0)} y=${d.yPx.toFixed(0)} speed=${d.speedPxPerS.toFixed(0)} unseen=${d.unseenSec.toFixed(2)}s last seen at x=${d.lastXPx.toFixed(0)} y=${d.lastYPx.toFixed(0)}  next birth ${nb === undefined ? '-' : `+${(nb.tSec - d.tSec).toFixed(2)}s cls=${String(nb.classId)} x=${nb.xPx.toFixed(0)} y=${nb.yPx.toFixed(0)}`}`,
+    );
+  }
+}
