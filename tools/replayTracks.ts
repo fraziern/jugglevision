@@ -5,14 +5,17 @@
  *   npx vite-node tools/replayTracks.ts -- <dets.json> [everyFrames=3] [latencyFrames=1]
  *
  * MIN_SCORE=<s> drops boxes below that score first (default 0.25; dumps may hold fainter ones),
- * TRACK_OPTS=<json> sets tracker options.
+ * TRACK_OPTS=<json> sets tracker options. LOG_OUT=<file.json> writes a track log (no color-search
+ * blobs in it) that `npm run eval:tracks` scores: the share of flight frames with a stable ID and
+ * the IDs issued per color.
  *
  * Prints how many track IDs were issued and how many tracks are alive, per second, then how the
  * tracks that ended died (SPEC 2.6 step 0): by cause, and whether the detector still saw a box of
  * the track's class near where it ended within the next 0.5 s (the ball was there: a rebirth).
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import type { Detection } from '../src/detect/types';
+import { TrackLog } from '../src/track/trackLog';
 import { TrackManager, trackerOptionsForFrame } from '../src/track/trackManager';
 
 const args = process.argv.slice(2).filter((a) => a !== '--');
@@ -49,12 +52,15 @@ interface Death {
   lastXPx: number;
   lastYPx: number;
 }
+const log = new TrackLog(10_000_000);
 const deaths: Death[] = [];
+let reclaims = 0;
 const births: { tSec: number; xPx: number; yPx: number; classId: number }[] = [];
 const opts: ConstructorParameters<typeof TrackManager>[0] = {
   ...trackerOptionsForFrame(dump.heightPx),
   ...(JSON.parse(process.env.TRACK_OPTS ?? '{}') as object),
   onEvent: (e) => {
+    log.event(e);
     if (e.kind === 'death') {
       deaths.push({
         reason: e.reason,
@@ -68,7 +74,8 @@ const opts: ConstructorParameters<typeof TrackManager>[0] = {
         lastXPx: e.lastXPx,
         lastYPx: e.lastYPx,
       });
-    } else if (e.kind === 'birth')
+    } else if (e.kind === 'reclaim') reclaims++;
+    else if (e.kind === 'birth')
       births.push({ tSec: e.nowSec, xPx: e.xPx, yPx: e.yPx, classId: e.classId });
   },
 };
@@ -78,9 +85,25 @@ const perSecond: string[] = [];
 let sumActive = 0;
 dump.frames.forEach((_, i) => {
   mgr.advance(i * dt);
+  log.frame(i * dt, mgr.tracks);
   const j = i - latency;
-  if (j >= 0 && j % every === 0)
-    mgr.ingest(j * dt, (dump.frames[j] ?? []).filter((b) => (b[4] ?? 0) >= minScore).map(toDet));
+  if (j >= 0 && j % every === 0) {
+    const boxes = (dump.frames[j] ?? []).filter((b) => (b[4] ?? 0) >= minScore);
+    mgr.ingest(j * dt, boxes.map(toDet));
+    log.detections(
+      i * dt,
+      j * dt,
+      boxes.map((b) => ({
+        x1: b[0] ?? 0,
+        y1: b[1] ?? 0,
+        x2: b[2] ?? 0,
+        y2: b[3] ?? 0,
+        score: b[4] ?? 0,
+        classId: b[5] ?? 0,
+        ...(b[6] === undefined || b[7] === undefined ? {} : { hueDeg: b[6], saturation: b[7] }),
+      })),
+    );
+  }
   const tracks = mgr.tracks;
   issued = Math.max(issued, ...tracks.map((t) => t.id));
   sumActive += tracks.filter((t) => t.status === 'active').length;
@@ -111,6 +134,7 @@ function ballStillThere(d: Death): boolean {
   }
   return false;
 }
+console.log(`reclaims (a returning ball took its old ID): ${String(reclaims)}`);
 const reasons = [...new Set(deaths.map((d) => d.reason))].sort();
 console.log(
   'deaths by cause (confirmed = had an ID; seen = a box of its class within ' +
@@ -149,4 +173,18 @@ if (process.env.DEATH_LIST !== undefined) {
       `  t=${d.tSec.toFixed(2)} ${d.reason} cls=${String(d.classId)} x=${d.xPx.toFixed(0)} y=${d.yPx.toFixed(0)} speed=${d.speedPxPerS.toFixed(0)} unseen=${d.unseenSec.toFixed(2)}s last seen at x=${d.lastXPx.toFixed(0)} y=${d.lastYPx.toFixed(0)}  next birth ${nb === undefined ? '-' : `+${(nb.tSec - d.tSec).toFixed(2)}s cls=${String(nb.classId)} x=${nb.xPx.toFixed(0)} y=${nb.yPx.toFixed(0)}`}`,
     );
   }
+}
+
+if (process.env.LOG_OUT !== undefined) {
+  writeFileSync(
+    process.env.LOG_OUT,
+    JSON.stringify(
+      log.toJSON({
+        clip: file.replace(/^.*dets-/, '').replace(/.json$/, ''),
+        widthPx: dump.widthPx,
+        heightPx: dump.heightPx,
+        options: {},
+      }),
+    ),
+  );
 }

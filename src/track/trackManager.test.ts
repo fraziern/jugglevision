@@ -928,3 +928,97 @@ describe('gravity estimate (SPEC 2.7)', () => {
     expect(total(true)).toBeLessThan(total(false));
   });
 });
+
+describe('TrackManager: parked IDs (SPEC 2.6)', () => {
+  const opts = { maxMissedRounds: 3, identityClasses: [0, 1, 2], parkSec: 5 };
+
+  /** Confirms a track of `classId` (3 rounds, moving up 10 px/frame), then lets it die of misses. Returns the clock. */
+  function liveAndDie(m: TrackManager, classId: number, xPx = 100): number {
+    let t = 0;
+    for (let i = 0; i < 4; i++, t += 1 / 60) {
+      m.advance(t);
+      m.ingest(t, [det(xPx, 400 - 10 * i, classId)]);
+    }
+    for (let i = 0; i < 3; i++, t += 1 / 60) {
+      m.advance(t);
+      m.ingest(t, []);
+    }
+    expect(m.tracks).toHaveLength(0);
+    return t;
+  }
+
+  /** Three rounds of a ball of `classId` somewhere else; returns the confirmed track's ID. */
+  function returnAs(m: TrackManager, classId: number, fromSec: number): number | undefined {
+    let t = fromSec;
+    for (let i = 0; i < 3; i++, t += 1 / 60) {
+      m.advance(t);
+      m.ingest(t, [det(800, 300 - 10 * i, classId)]);
+    }
+    return m.tracks.find((tr) => tr.status === 'active')?.id;
+  }
+
+  it('a returning ball of the same class takes its old ID back; no new ID is used up', () => {
+    const events: string[] = [];
+    const m = new TrackManager({ ...opts, onEvent: (e) => events.push(e.kind) });
+    const t = liveAndDie(m, 0);
+    const next = m.nextTrackId;
+    expect(returnAs(m, 0, t + 1)).toBe(1);
+    expect(m.nextTrackId).toBe(next);
+    expect(events).toContain('reclaim');
+  });
+
+  it('a ball of another class gets a new ID and leaves the parked one for its own color', () => {
+    const m = new TrackManager(opts);
+    const t = liveAndDie(m, 0);
+    expect(returnAs(m, 1, t + 1)).toBe(2);
+    expect(returnAs(m, 0, t + 2)).toBe(1);
+  });
+
+  it('a parked ID is only given back for parkSec', () => {
+    const m = new TrackManager(opts);
+    const t = liveAndDie(m, 0);
+    expect(returnAs(m, 0, t + 6)).toBe(2);
+  });
+
+  it('is off with parkSec 0, with no identity classes, and for a class that names no one ball', () => {
+    const cases: { o: ConstructorParameters<typeof TrackManager>[0]; classId: number }[] = [
+      { o: { ...opts, parkSec: 0 }, classId: 0 },
+      { o: { maxMissedRounds: 3 }, classId: 0 },
+      { o: opts, classId: 3 }, // 3 is the model's "unknown": not one ball
+    ];
+    for (const { o, classId } of cases) {
+      const m = new TrackManager(o);
+      const t = liveAndDie(m, classId);
+      expect(returnAs(m, classId, t + 1)).toBe(2);
+    }
+  });
+
+  it('a candidate that never got an ID is not parked', () => {
+    const m = new TrackManager(opts);
+    m.advance(0);
+    m.ingest(0, [det(100, 100, 0)]);
+    m.advance(1 / 60);
+    m.ingest(1 / 60, []); // the tentative track is dropped
+    expect(returnAs(m, 0, 1)).toBe(1); // first ID ever: nothing was reclaimed or skipped
+  });
+
+  it('reset forgets parked IDs', () => {
+    const m = new TrackManager(opts);
+    const t = liveAndDie(m, 0);
+    m.reset();
+    expect(returnAs(m, 0, t + 1)).toBe(2);
+  });
+
+  it('an ID is given back once: a second ball of that class while the first is alive gets a new one', () => {
+    const m = new TrackManager(opts);
+    const t = liveAndDie(m, 0);
+    expect(returnAs(m, 0, t + 1)).toBe(1);
+    // The same ball is now alive; a second class-0 track confirmed elsewhere is not it.
+    let u = t + 1 + 3 / 60;
+    for (let k = 0; k < 6; k++, u += 1 / 60) {
+      m.advance(u);
+      m.ingest(u, [det(800, 300 - 10 * (k + 3), 0), det(300, 700 - 10 * k, 0)]);
+    }
+    expect(m.tracks.map((tr) => tr.id).sort()).toEqual([1, 2]);
+  });
+});

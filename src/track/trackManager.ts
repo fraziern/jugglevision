@@ -106,6 +106,17 @@ export interface TrackManagerOptions {
   reachSpeedPxPerS?: number;
   /** Uncertainty of the velocity guessed when a filter restarts. Default 400 px/s (720 px high frame). */
   restartVelocitySigmaPxPerS?: number;
+  /**
+   * Class ids that each name one ball (the ball-color model's red, green and blue: 0, 1, 2).
+   * Only these let a returning ball take back its old ID (see `parkSec`). Default none.
+   */
+  identityClasses?: readonly number[];
+  /**
+   * A confirmed track of an identity class that dies (it fell out of the frame, was lost, or a
+   * held ball was never seen again) is parked for this many seconds; the next track of the same
+   * class that gets confirmed takes its ID instead of a new one. 0 turns it off. Default 5.
+   */
+  parkSec?: number;
   /** The first ID to hand out, to keep counting up across a new manager. Default 1. */
   firstId?: number;
   /** Farthest a lost track may re-attach to a detection from where it was last seen. Default 6 × dormantGatePx. */
@@ -187,6 +198,15 @@ export type TrackEvent =
       offPathPx: number;
     }
   | { kind: 'birth'; nowSec: number; xPx: number; yPx: number; classId: number }
+  | {
+      /** A newly confirmed track took the ID of a parked one of the same class. */
+      kind: 'reclaim';
+      nowSec: number;
+      id: number;
+      classId: number;
+      /** How long the old track had been gone. */
+      parkedSec: number;
+    }
   | {
       kind: 'death';
       /**
@@ -304,6 +324,10 @@ export class TrackManager {
   private readonly maxYPx: number;
   private readonly restartVelocitySigmaPxPerS: number;
   private nextId: number;
+  private readonly identityClasses: ReadonlySet<number>;
+  private readonly parkSec: number;
+  /** Dead confirmed tracks whose ID a returning ball of the same class may take back. */
+  private parked: { id: number; classId: number; sinceSec: number }[] = [];
   private readonly maxReachPx: number;
   private readonly trailSec: number;
   private readonly holdRadiusPx: number;
@@ -345,6 +369,10 @@ export class TrackManager {
     this.maxYPx = opts.maxYPx ?? Number.POSITIVE_INFINITY;
     this.restartVelocitySigmaPxPerS = opts.restartVelocitySigmaPxPerS ?? 400;
     this.nextId = opts.firstId ?? 1;
+    this.identityClasses = new Set(opts.identityClasses ?? []);
+    this.parkSec = opts.parkSec ?? 5;
+    if (!(this.parkSec >= 0) || !Number.isFinite(this.parkSec))
+      throw new RangeError('parkSec must be 0 or positive');
     this.maxReachPx = opts.maxReachPx ?? 6 * this.dormantGatePx;
     this.trailSec = opts.trailSec ?? 1;
     this.holdRadiusPx = opts.holdRadiusPx ?? 5;
@@ -417,6 +445,7 @@ export class TrackManager {
   /** Forget every track (a seek, a source switch). IDs keep counting up. */
   reset(): void {
     this.tracks_ = [];
+    this.parked = [];
     this.nowSec = Number.NEGATIVE_INFINITY;
   }
 
@@ -445,6 +474,7 @@ export class TrackManager {
         if (!t.held && v.yPx > this.maxYPx && v.vyPxPerS > 0) {
           t.flight = [];
           t.status = 'dead';
+          this.park(t);
           this.onEvent?.({
             kind: 'death',
             reason: 'fell',
@@ -482,6 +512,7 @@ export class TrackManager {
           }
           t.flight = [];
           t.status = t.held ? 'dormant' : 'dead';
+          if (!t.held) this.park(t);
         }
       }
       // Unseen for a while: the model is guessing (a caught or hidden ball keeps "falling" in it).
@@ -723,6 +754,7 @@ export class TrackManager {
       if (t.status === 'dead') return false;
       if (t.status === 'dormant' && this.nowSec - t.lastHitSec > this.dormantTimeoutSec) {
         this.emitDeath(t, 'dormant');
+        this.park(t);
         return false;
       }
       return true;
@@ -773,7 +805,7 @@ export class TrackManager {
     t.sinceRestart = restarted ? 0 : t.sinceRestart + 1;
     if (t.status === 'tentative' && t.hits >= this.confirmHits) {
       t.status = 'active';
-      t.id = this.nextId++; // only confirmed tracks use up an ID
+      t.id = this.claimId(t); // only confirmed tracks use up an ID
     }
     t.missedRounds = 0;
     t.classId = classId;
@@ -1014,7 +1046,35 @@ export class TrackManager {
     } else if (t.missedRounds >= this.maxMissedRounds) {
       this.emitDeath(t, 'missed');
       t.status = 'dead';
+      this.park(t);
     }
+  }
+
+  /** Remember a dead confirmed track's ID, if its class names one ball. */
+  private park(t: InternalTrack): void {
+    if (this.parkSec <= 0 || t.id <= 0 || !this.identityClasses.has(t.classId)) return;
+    this.parked = this.parked.filter((p) => p.classId !== t.classId);
+    this.parked.push({ id: t.id, classId: t.classId, sinceSec: this.nowSec });
+  }
+
+  /**
+   * The ID for a track that has just been confirmed: that of a parked track of the same class (the
+   * ball came back), else a new one.
+   */
+  private claimId(t: InternalTrack): number {
+    this.parked = this.parked.filter((p) => this.nowSec - p.sinceSec <= this.parkSec);
+    const i = this.parked.findIndex((p) => p.classId === t.classId);
+    const old = this.parked[i];
+    if (old === undefined || !this.identityClasses.has(t.classId)) return this.nextId++;
+    this.parked.splice(i, 1);
+    this.onEvent?.({
+      kind: 'reclaim',
+      nowSec: this.nowSec,
+      id: old.id,
+      classId: t.classId,
+      parkedSec: this.nowSec - old.sinceSec,
+    });
+    return old.id;
   }
 
   private emitDeath(t: InternalTrack, reason: 'tentative' | 'missed' | 'dormant'): void {
@@ -1123,6 +1183,8 @@ export function trackerOptionsForFrame(heightPx: number): TrackManagerOptions {
     heldSpeedPxPerS: 150 * s,
     minBirthScore: 0.7,
     colorAssociation: false, // measured worse on G3 (SPEC 2.6)
+    identityClasses: [0, 1, 2], // the ball-color model's red, green, blue; COCO's ball (32) is not one
+    parkSec: 5,
     learnGravity: true,
     gravityFit: { maxRmsPx: 4 * s },
     filter: { gPxPerS2: 10 * heightPx, measurementSigmaPx: 2 * s, accelSigmaPxPerS2: 400 * s },
