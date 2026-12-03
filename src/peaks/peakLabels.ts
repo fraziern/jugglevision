@@ -52,6 +52,18 @@ export function addPeak(data: ClipPeaks, label: PeakLabel): ClipPeaks {
   return { ...data, peaks };
 }
 
+/** True if a label with exactly these values is in the data. */
+export function hasPeak(data: ClipPeaks, label: PeakLabel): boolean {
+  return data.peaks.some(
+    (p) => keyOf(p.tSec) === keyOf(label.tSec) && p.xPx === label.xPx && p.yPx === label.yPx,
+  );
+}
+
+/** The labels of `added` (in order) that are still in the data: undo bookkeeping after edits. */
+export function pruneAdded(added: readonly PeakLabel[], data: ClipPeaks): PeakLabel[] {
+  return added.filter((p) => hasPeak(data, p));
+}
+
 /** Removes one label (matched by value). Returns the data unchanged if it isn't there. */
 export function removePeak(data: ClipPeaks, label: PeakLabel): ClipPeaks {
   const i = data.peaks.findIndex(

@@ -7,7 +7,9 @@ import {
   parsePeaks,
   peaksNear,
   peaksSummary,
+  hasPeak,
   pickPeak,
+  pruneAdded,
   removePeak,
 } from './peakLabels';
 
@@ -43,6 +45,27 @@ describe('addPeak / removePeak', () => {
     const a = addPeak(addPeak(data, p(1)), p(2));
     expect(removePeak(a, p(1)).peaks).toEqual([p(2)]);
     expect(removePeak(a, p(3))).toBe(a);
+  });
+});
+
+describe('pruneAdded', () => {
+  it('drops labels no longer in the data (replaced by a correction, or deleted)', () => {
+    const first = p(1, 100, 50);
+    const second = p(1, 105, 52); // replaces the first: same frame, within the duplicate radius
+    const other = p(2);
+    const d = addPeak(addPeak(addPeak(data, first), other), second);
+    expect(hasPeak(d, first)).toBe(false);
+    expect(hasPeak(d, second)).toBe(true);
+    expect(pruneAdded([first, other, second], d)).toEqual([other, second]);
+  });
+
+  it('also drops both labels a click replaced when two were within the radius', () => {
+    const a = p(1, 100, 50);
+    const b = p(1, 100 + duplicateRadiusPx, 50); // kept beside a: exactly the radius apart
+    const c = p(1, 100 + duplicateRadiusPx / 2, 50); // within the radius of both
+    const d = addPeak(addPeak(addPeak(data, a), b), c);
+    expect(d.peaks).toEqual([c]);
+    expect(pruneAdded([a, b, c], d)).toEqual([c]);
   });
 });
 

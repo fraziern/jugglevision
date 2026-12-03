@@ -13,6 +13,7 @@ import {
   peaksNear,
   peaksSummary,
   pickPeak,
+  pruneAdded,
   removePeak,
   type ClipPeaks,
   type PeakLabel,
@@ -206,11 +207,11 @@ function markAt(clientX: number, clientY: number): void {
   const { x, y } = toVideo(state.view, (clientX - rect.left) * dpr, (clientY - rect.top) * dpr);
   if (x < 0 || y < 0 || x > stepper.video.videoWidth || y > stepper.video.videoHeight) return;
   const label = { tSec: t, xPx: x, yPx: y };
-  // A correction replaces a nearby mark on this frame, so undo must forget the old one too.
-  const old = pickPeak(state.data, t, x, y, 20);
-  if (old !== null) state.added = state.added.filter((p) => p !== old);
+  // A correction replaces nearby marks on this frame, so undo must forget the replaced ones too.
+  const next = addPeak(state.data, label);
+  state.added = pruneAdded(state.added, next);
   state.added.push(label);
-  commit(addPeak(state.data, label));
+  commit(next);
 }
 
 function deleteAt(clientX: number, clientY: number): void {
@@ -221,8 +222,9 @@ function deleteAt(clientX: number, clientY: number): void {
   const { x, y } = toVideo(state.view, (clientX - rect.left) * dpr, (clientY - rect.top) * dpr);
   const hit = pickPeak(state.data, t, x, y);
   if (hit === null) return;
-  state.added = state.added.filter((p) => p !== hit);
-  commit(removePeak(state.data, hit));
+  const next = removePeak(state.data, hit);
+  state.added = pruneAdded(state.added, next);
+  commit(next);
 }
 
 function undo(): void {
@@ -244,6 +246,7 @@ function jumpToMark(direction: 1 | -1): void {
 // --- loading ------------------------------------------------------------------------------
 
 async function openClip(clip: string): Promise<void> {
+  if (state.busy) return; // one load at a time
   state.busy = true;
   try {
     stepper.pause();
@@ -365,7 +368,8 @@ el.slider.addEventListener('change', () => {
   el.slider.blur();
 });
 el.clipSelect.addEventListener('change', () => {
-  if (el.clipSelect.value !== '') void openClip(el.clipSelect.value);
+  if (state.busy) el.clipSelect.value = state.clip ?? '';
+  else if (el.clipSelect.value !== '') void openClip(el.clipSelect.value);
   el.clipSelect.blur();
 });
 window.addEventListener('resize', resizeCanvas);
