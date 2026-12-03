@@ -80,8 +80,11 @@ const audio = new AudioFeedback();
 const peakLatencyMs = new Ema(0.2);
 /** The last scored peak, for the HUD. */
 let lastResultText = '–';
-/** Peaks since the source started, by what scoring did with them (HUD `peaks`). */
+/** Peaks in this pass of the clip (reset by a seek, a loop or a new source), by what scoring did with them (HUD `peaks`). */
 const peakCounts = { hit: 0, miss: 0, low: 0, off: 0 };
+function resetPeakCounts(): void {
+  peakCounts.hit = peakCounts.miss = peakCounts.low = peakCounts.off = 0;
+}
 const roiClient = new RoiClient();
 /** Dev only: `?opts={"resetRadiusPx":30}` overrides tracker options, to try values on a clip. */
 const devTrackerOptions: TrackManagerOptions = import.meta.env.DEV
@@ -285,6 +288,7 @@ scheduler.onFrame((frame) => {
     peakDetector.reset();
     feedback.clear();
     lastResultText = '–';
+    resetPeakCounts(); // the HUD counts are for this pass of the clip
     trackLog.note(frame.mediaTimeSec, 'discontinuity');
     roiClient.cancel(); // its answer is about the old moment
     ringError.reset();
@@ -492,7 +496,7 @@ function deactivate(): void {
   feedback.clear();
   peakLatencyMs.reset();
   lastResultText = '–';
-  peakCounts.hit = peakCounts.miss = peakCounts.low = peakCounts.off = 0;
+  resetPeakCounts();
   detection.clearResults();
   tracker.reset();
   tracker.resetGravity(); // another source, another camera setup
