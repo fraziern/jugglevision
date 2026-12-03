@@ -44,9 +44,9 @@ export interface PeakEval {
   extra: FoundPeak[];
 }
 
-/** Gates for a ball of `diameterPx`: a throw's apex is within 2.5 diameters and 0.2 s. */
+/** Gates for a ball of `diameterPx`: a throw's apex is within 2.5 diameters and 0.15 s (marks are ~0.3 s apart). */
 export function defaultMatchOptions(diameterPx: number): MatchOptions {
-  return { maxDtSec: 0.2, maxDistPx: 2.5 * diameterPx };
+  return { maxDtSec: 0.15, maxDistPx: 2.5 * diameterPx };
 }
 
 export function evaluatePeaks(
@@ -107,8 +107,12 @@ export function evaluatePeaks(
 
 function percentile(sortedValues: readonly number[], q: number): number {
   if (sortedValues.length === 0) return Number.NaN;
-  const i = Math.min(sortedValues.length - 1, Math.floor(q * sortedValues.length));
-  return sortedValues[i] ?? Number.NaN;
+  // Interpolated between the closest ranks: the median of an even count is the middle two's mean.
+  const pos = q * (sortedValues.length - 1);
+  const lo = Math.floor(pos);
+  const a = sortedValues[lo] ?? Number.NaN;
+  const b = sortedValues[Math.min(lo + 1, sortedValues.length - 1)] ?? a;
+  return a + (b - a) * (pos - lo);
 }
 
 /** The numbers a run is compared by; small enough to save and diff run to run. */
@@ -126,7 +130,9 @@ export interface EvalSummary {
   meanAbsDtMs: number;
   /** Of the matched peaks, how many scoring called a hit. */
   hits: number;
-  /** SPEC 3.8's target: the mean peak error is at most one ball diameter. */
+  /** matched / labeled, 0–1. */
+  recall: number;
+  /** SPEC 3.8's target, on the error alone: the mean peak error is at most one ball diameter. */
   passed: boolean;
 }
 
@@ -147,6 +153,7 @@ export function summarizeEval(result: PeakEval, diameterPx: number): EvalSummary
     meanAbsDtMs:
       n === 0 ? Number.NaN : (1000 * result.matches.reduce((s, m) => s + Math.abs(m.dtSec), 0)) / n,
     hits: result.matches.filter((m) => m.found.outcome === 'hit').length,
+    recall: n / (result.matches.length + result.missed.length),
     passed: n > 0 && meanErrDiameters <= 1,
   };
 }
@@ -157,11 +164,11 @@ const num = (v: number, digits: number): string => (Number.isNaN(v) ? '–' : v.
 export function formatSummary(cur: EvalSummary, prev: EvalSummary | null): string[] {
   const delta = (
     c: number,
-    p: number | undefined,
+    p: number | null | undefined, // a NaN saved to JSON comes back as null
     digits: number,
     lowerIsBetter: boolean,
   ): string => {
-    if (p === undefined || Number.isNaN(c) || Number.isNaN(p) || c === p) return '';
+    if (typeof p !== 'number' || Number.isNaN(c) || Number.isNaN(p) || c === p) return '';
     const d = c - p;
     const better = lowerIsBetter ? d < 0 : d > 0;
     return `   (${d > 0 ? '+' : ''}${d.toFixed(digits)} ${better ? 'better' : 'worse'})`;
@@ -181,7 +188,11 @@ export function formatSummary(cur: EvalSummary, prev: EvalSummary | null): strin
     ],
     ['mean |time error|', `${num(cur.meanAbsDtMs, 1)} ms`],
     ['scored as hit', `${String(cur.hits)} of ${String(cur.matched)} matched`],
-    ['target (mean ≤ 1 diameter)', cur.passed ? 'PASS' : 'FAIL'],
+    [
+      'recall',
+      `${num(100 * cur.recall, 0)}%${delta(100 * cur.recall, 100 * (prev?.recall ?? Number.NaN), 0, false)}`,
+    ],
+    ['error target (mean ≤ 1 diameter)', cur.passed ? 'PASS' : 'FAIL'],
   ];
   const width = Math.max(...rows.map(([l]) => l.length));
   return rows.map(([l, v]) => `${l.padEnd(width)}  ${v}`);

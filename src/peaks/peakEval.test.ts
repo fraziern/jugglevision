@@ -91,7 +91,8 @@ describe('summarizeEval', () => {
     expect(s.meanErrPx).toBeCloseTo(50);
     expect(s.meanErrDiameters).toBeCloseTo(0.5);
     expect(s.medianErrDiameters).toBeCloseTo(0.5);
-    expect(s.p90ErrDiameters).toBeCloseTo(1);
+    expect(s.p90ErrDiameters).toBeCloseTo(0.9); // interpolated between 0.5 and 1
+    expect(s.recall).toBeCloseTo(0.75);
     expect(s.passed).toBe(true);
   });
 
@@ -118,6 +119,16 @@ describe('formatSummary', () => {
     expect(text).toMatch(/missed\s+1/);
     expect(text).toMatch(/PASS/);
     expect(text).not.toMatch(/better|worse/);
+  });
+
+  it('treats a null from a saved NaN as no previous value', () => {
+    const none = summarizeEval(evaluatePeaks([label(1)], [], opts), D); // mean error is NaN
+    const saved = JSON.parse(JSON.stringify(none)) as typeof none;
+    expect(Number.isNaN(none.meanErrDiameters)).toBe(true);
+    const text = formatSummary(base, saved).join('\n');
+    // No bogus change figure after the numbers, whichever way the old value comes back.
+    expect(text).toMatch(/mean error +\S+ diameters \([\d.]+ px\)\n/);
+    expect(text).not.toMatch(/mean error.*(better|worse)/);
   });
 
   it('shows what changed since the previous run', () => {

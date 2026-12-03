@@ -40,18 +40,22 @@ const [logFile, peaksArg] = args;
 if (logFile === undefined) throw new Error('usage: evalPeaks.ts <track-log.json> [peaks.json]');
 
 const log = JSON.parse(readFileSync(logFile, 'utf8')) as {
-  meta: { clip: string };
+  meta: { clip?: string };
   records: LogRecord[];
 };
+const clipName = log.meta.clip;
+if (typeof clipName !== 'string') {
+  throw new Error('The track log names no clip: record it from a clip, not the camera');
+}
 const fixtures = path.resolve(import.meta.dirname, '..', 'fixtures-private');
-const stem = log.meta.clip.replace(/\.[^.]+$/, '');
+const stem = clipName.replace(/\.[^.]+$/, '');
 const peaksFile = peaksArg ?? path.join(fixtures, 'peaks', `${stem}.json`);
 if (!existsSync(peaksFile)) {
   throw new Error(`No ground truth at ${peaksFile}: mark peaks with /peaks.html first`);
 }
 const truth = parsePeaks(JSON.parse(readFileSync(peaksFile, 'utf8')));
-if (truth.clip !== log.meta.clip) {
-  throw new Error(`The peaks are for ${truth.clip}, the track log is for ${log.meta.clip}`);
+if (truth.clip !== clipName) {
+  throw new Error(`The peaks are for ${truth.clip}, the track log is for ${clipName}`);
 }
 
 const found: FoundPeak[] = [];
@@ -80,15 +84,37 @@ const summary = summarizeEval(result, diameterPx);
 
 const evalFile = path.join(fixtures, 'eval', `peaks-${stem}.json`);
 const previous = existsSync(evalFile)
-  ? (JSON.parse(readFileSync(evalFile, 'utf8')) as { log: string; summary: EvalSummary })
+  ? (JSON.parse(readFileSync(evalFile, 'utf8')) as {
+      log: string;
+      diameterPx?: number;
+      summary: EvalSummary;
+    })
   : null;
+// A different set of marks or ball size makes the numbers incomparable: say so, don't diff.
+const comparable =
+  previous !== null &&
+  previous.summary.labeled === summary.labeled &&
+  typeof previous.diameterPx === 'number' &&
+  Math.abs(previous.diameterPx / diameterPx - 1) < 0.15;
 
-console.log(`${log.meta.clip}: ${path.basename(logFile)}`);
+console.log(`${clipName}: ${path.basename(logFile)}`);
 console.log(
   `stretch ${result.fromSec.toFixed(1)}–${result.toSec.toFixed(1)} s, ball diameter ${diameterPx.toFixed(0)} px, ${String(found.length)} peaks in the log`,
 );
-if (previous !== null) console.log(`compared with the previous run (${previous.log})`);
-for (const line of formatSummary(summary, previous?.summary ?? null)) console.log(line);
+if (previous !== null) {
+  console.log(
+    comparable
+      ? `compared with the previous run (${previous.log})`
+      : `not compared with the previous run (${previous.log}): different marks or ball size`,
+  );
+}
+const times = found.map((p) => p.tSec);
+if (times.some((t, i) => i > 0 && t < (times[i - 1] ?? 0))) {
+  console.log(
+    'WARNING: peak times go backwards (a looped or seeked recording?): results are unreliable',
+  );
+}
+for (const line of formatSummary(summary, comparable ? previous.summary : null)) console.log(line);
 const list = (title: string, times: number[]): void => {
   if (times.length > 0) console.log(`${title}: ${times.map((t) => t.toFixed(2)).join(' ')}`);
 };
@@ -113,6 +139,10 @@ if (process.env.NOSAVE === '1') {
   mkdirSync(path.dirname(evalFile), { recursive: true });
   writeFileSync(
     evalFile,
-    `${JSON.stringify({ log: path.basename(logFile), when: new Date().toISOString(), summary }, null, 1)}\n`,
+    `${JSON.stringify(
+      { log: path.basename(logFile), when: new Date().toISOString(), diameterPx, summary },
+      null,
+      1,
+    )}\n`,
   );
 }
