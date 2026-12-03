@@ -30,6 +30,28 @@ function scene(
 const green = { hueDeg: 120 };
 
 describe('findBlob', () => {
+  describe('skin-colored hues', () => {
+    const orange = { hueDeg: 16 };
+    // A hand: orange-red like the ball, but dim (value 0.65), next to a bright orange-red ball.
+    const img = scene(120, 100, [
+      [30, 50, 166, 70, 40], // hand, value 0.65
+      [90, 50, 255, 110, 60], // ball glow, value 1
+    ]);
+    it('ignores a dim blob of the ball hue and finds the bright one', () => {
+      // Starting at the hand, the search must not settle there.
+      const blob = findBlob(img, orange, 36, 50, { windowRadiusPx: 14 });
+      expect(blob === null || Math.abs(blob.xPx - 30) > 10).toBe(true);
+    });
+    it('finds the dim blob when skinMinValue is 0', () => {
+      const blob = findBlob(img, orange, 36, 50, { skinMinValue: 0 });
+      expect(blob?.xPx).toBeCloseTo(30, 0);
+    });
+    it('leaves pure red alone: its dim glow still counts', () => {
+      const dimRed = scene(100, 100, [[50, 50, 170, 0, 0]]); // value 0.67
+      expect(findBlob(dimRed, { hueDeg: 0 }, 52, 50)?.xPx).toBeCloseTo(50, 0);
+    });
+  });
+
   it('finds the center of a ball from a prediction a few pixels off', () => {
     const img = scene(100, 100, [[50.4, 40.2, 0, 230, 0]]);
     const blob = findBlob(img, green, 58, 46);

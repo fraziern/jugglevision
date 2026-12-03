@@ -33,7 +33,9 @@ const log = new TrackLog(10_000_000);
 const mgr = new TrackManager({
   ...trackerOptionsForFrame(src.meta.heightPx),
   ...(JSON.parse(process.env.TRACK_OPTS ?? '{}') as object),
-  onEvent: (e) => log.event(e),
+  onEvent: (e) => {
+    log.event(e);
+  },
 });
 for (const r of src.records) {
   if (r.k === 'f' && r.t !== undefined) {
