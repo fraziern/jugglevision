@@ -20,6 +20,8 @@ import { evaluatePeak } from './game/hits';
 import { FeedbackLog } from './game/feedback';
 import { AudioFeedback } from './ui/audioFeedback';
 import { drawFeedback } from './ui/feedbackOverlay';
+import { addResult, emptyStats, summarize } from './game/stats';
+import { formatRows, screenSide, statsRows } from './ui/statsPanel';
 import { downloadTextFile } from './ui/downloadFile';
 import { TrackLog } from './track/trackLog';
 import { LiveErrorMeter } from './track/liveError';
@@ -82,6 +84,22 @@ const peakLatencyMs = new Ema(0.2);
 let lastResultText = '–';
 /** Peaks in this pass of the clip (reset by a seek, a loop or a new source), by what scoring did with them (HUD `peaks`). */
 const peakCounts = { hit: 0, miss: 0, low: 0, off: 0 };
+/** Session stats (SPEC 3.6): reset by the button, a new source, and a clip's seek or loop. */
+let stats = emptyStats();
+const statsPanel = byId('stats-panel', HTMLElement);
+const statsText = byId('stats-text', HTMLPreElement);
+
+/** Writes the panel: shown while the targets are, with the sides as they are drawn. */
+function renderStats(): void {
+  statsPanel.hidden = !targetsToggle.checked;
+  statsText.textContent = formatRows(statsRows(summarize(stats), videoCanvas.mirrored));
+}
+function resetStats(): void {
+  stats = emptyStats();
+  renderStats();
+}
+byId('stats-reset', HTMLButtonElement).addEventListener('click', resetStats);
+
 function resetPeakCounts(): void {
   peakCounts.hit = peakCounts.miss = peakCounts.low = peakCounts.off = 0;
 }
@@ -146,6 +164,7 @@ byId('save-log-button', HTMLButtonElement).addEventListener('click', () => {
 videoCanvas.mirrored = mirrorToggle.checked;
 mirrorToggle.addEventListener('change', () => {
   videoCanvas.mirrored = mirrorToggle.checked;
+  renderStats(); // the circles swap sides on screen
 });
 videoCanvas.addOverlay((ctx, view) => {
   drawDetections(ctx, view, detection.detections, detection.currentModel);
@@ -182,6 +201,7 @@ function updateEditing(): void {
 boxToggle.addEventListener('change', updateEditing);
 targetsToggle.addEventListener('change', () => {
   updateEditing();
+  renderStats();
   videoCanvas.draw();
 });
 radiusSlider.min = String(minRadiusFrac * 100);
@@ -289,6 +309,8 @@ scheduler.onFrame((frame) => {
     feedback.clear();
     lastResultText = '–';
     resetPeakCounts(); // the HUD counts are for this pass of the clip
+    // A clip's seek or loop starts a new pass; a camera has no such thing, so its session goes on.
+    if (activeSource?.kind === 'file') resetStats();
     trackLog.note(frame.mediaTimeSec, 'discontinuity');
     roiClient.cancel(); // its answer is about the old moment
     ringError.reset();
@@ -368,12 +390,14 @@ function scorePeaks(tSec: number): { tSec: number }[] {
       distPx: result.distPx,
     });
     feedback.add(result);
+    stats = addResult(stats, result);
+    renderStats();
     if (result.hit) audio.playHit(result.score);
     // The side as drawn: the mirrored display swaps the video-space sides.
-    const screenSide = videoCanvas.mirrored === (result.side === 'left') ? 'right' : 'left';
+    const shownSide = screenSide(result.side, videoCanvas.mirrored);
     lastResultText = result.hit
-      ? `hit ${screenSide} ${String(result.score)} (dx ${result.dxPx.toFixed(0)}, dy ${result.dyPx.toFixed(0)} px)`
-      : `miss ${screenSide} (${result.distPx.toFixed(0)} px out of ${result.radiusPx.toFixed(0)})`;
+      ? `hit ${shownSide} ${String(result.score)} (dx ${result.dxPx.toFixed(0)}, dy ${result.dyPx.toFixed(0)} px)`
+      : `miss ${shownSide} (${result.distPx.toFixed(0)} px out of ${result.radiusPx.toFixed(0)})`;
     scored.push(peak);
   }
   return scored;
@@ -497,6 +521,7 @@ function deactivate(): void {
   peakLatencyMs.reset();
   lastResultText = '–';
   resetPeakCounts();
+  resetStats();
   detection.clearResults();
   tracker.reset();
   tracker.resetGravity(); // another source, another camera setup

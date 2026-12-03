@@ -1,0 +1,48 @@
+import type { Side } from '../game/hits';
+import type { SideSummary, StatsSummary } from '../game/stats';
+
+/**
+ * The side as drawn. `Side` is video-space; the mirrored display (the default) draws video-left on
+ * the right, so the panel labels the sides by where they are on screen, not by the video's.
+ * Mirroring is its own inverse, so this maps both ways.
+ */
+export function screenSide(side: Side, mirrored: boolean): Side {
+  if (!mirrored) return side;
+  return side === 'left' ? 'right' : 'left';
+}
+
+const percent = (v: number | null): string => (v === null ? '–' : `${(100 * v).toFixed(0)}%`);
+
+function sideText(s: SideSummary): string {
+  return s.scored === 0 ? '–' : `${String(s.hits)}/${String(s.scored)} (${percent(s.accuracy)})`;
+}
+
+/** The panel's label/value rows. The "left" and "right" rows are the sides on screen. */
+export function statsRows(summary: StatsSummary, mirrored: boolean): [string, string][] {
+  // The video-space summary for the circle drawn on the left of the picture, and on the right.
+  const onScreen = (side: Side): SideSummary => summary[screenSide(side, mirrored)];
+  const spread = summary.heightStdPx === null ? '–' : `±${summary.heightStdPx.toFixed(0)} px`;
+  const bias =
+    summary.heightBiasPx === null
+      ? '–'
+      : `${summary.heightBiasPx > 0 ? '+' : ''}${summary.heightBiasPx.toFixed(0)} px (+ is lower)`;
+  return [
+    [
+      'throws',
+      `${String(summary.scored)} (${String(summary.hits)} hit, ${String(summary.misses)} miss)`,
+    ],
+    ['accuracy', percent(summary.accuracy)],
+    ['mean score', summary.meanScore === null ? '–' : summary.meanScore.toFixed(0)],
+    ['streak', `${String(summary.streak)} (best ${String(summary.bestStreak)})`],
+    ['left circle', sideText(onScreen('left'))],
+    ['right circle', sideText(onScreen('right'))],
+    ['height spread', spread],
+    ['height offset', bias],
+  ];
+}
+
+/** Aligned "label  value" lines, as the HUD writes them. */
+export function formatRows(rows: readonly (readonly [string, string])[]): string {
+  const width = Math.max(0, ...rows.map(([label]) => label.length));
+  return rows.map(([label, value]) => `${label.padEnd(width)}  ${value}`).join('\n');
+}

@@ -4,6 +4,7 @@ import { PeakDetector, type Peak } from '../track/peakDetector';
 import { TrackManager } from '../track/trackManager';
 import { FeedbackLog } from './feedback';
 import { evaluatePeak } from './hits';
+import { addResult, emptyStats, summarize, type SessionStats } from './stats';
 import type { TargetPair } from './targets';
 
 const fps = 60;
@@ -44,6 +45,7 @@ function run(opts: {
   const detector = new PeakDetector();
   const log = new FeedbackLog();
   const results: { peak: Peak; hit: boolean; score: number; side: string }[] = [];
+  let stats: SessionStats = emptyStats();
   cascade.frames.forEach((frame, i) => {
     mgr.advance(frame.tSec);
     mgr.ingest(frame.tSec, dets[i] ?? []);
@@ -51,12 +53,14 @@ function run(opts: {
       const r = evaluatePeak(peak, targets);
       if (r === null) continue;
       log.add(r);
+      if (peak.tSec > 2 && peak.tSec < 19) stats = addResult(stats, r);
       results.push({ peak, hit: r.hit, score: r.score, side: r.side });
     }
   });
   return {
     results: results.filter((r) => r.peak.tSec > 2 && r.peak.tSec < 19),
     exact,
+    stats,
     targets,
     log,
   };
@@ -83,6 +87,15 @@ describe('scoring pipeline on a synthetic cascade', () => {
       expect(hits / results.length).toBeGreaterThan(0.8);
       for (const r of results) expect(r.peak.detectedSec - r.peak.tSec).toBeLessThan(0.1);
     }
+  });
+
+  it('feeds the session stats: every scored throw counted, on the side it was on', () => {
+    const { results, stats } = run({ noiseSigmaPx: 0, dropProb: 0, seed: 1 });
+    const s = summarize(stats);
+    expect(s.scored).toBe(results.length);
+    expect(s.hits).toBe(results.filter((r) => r.hit).length);
+    expect(s.left.scored + s.right.scored).toBe(results.length);
+    expect(s.bestStreak).toBeGreaterThan(0);
   });
 
   it('attributes each peak to the side of the center line it is on', () => {
