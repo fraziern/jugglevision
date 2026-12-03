@@ -22,6 +22,20 @@ describe('Hud', () => {
     hud.destroy();
   });
 
+  it('delete() removes one line on the next refresh', () => {
+    const el = document.createElement('pre');
+    const hud = new Hud(el, 250);
+    hud.set('a', '1');
+    hud.set('warning', 'slow');
+    vi.advanceTimersByTime(250);
+    expect(el.textContent).toContain('warning');
+    hud.delete('warning');
+    hud.delete('never set'); // harmless
+    vi.advanceTimersByTime(250);
+    expect(el.textContent).toBe('a  1');
+    hud.destroy();
+  });
+
   it('clear() empties and hides it immediately', () => {
     const el = document.createElement('pre');
     const hud = new Hud(el, 250);

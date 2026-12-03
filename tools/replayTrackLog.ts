@@ -231,8 +231,10 @@ if (process.env.TIMELINE !== undefined) {
   for (let t0 = 0; t0 < last; t0 += 5) {
     const inB = fr.filter((f) => f.t >= t0 && f.t < t0 + 5);
     const counts = [0, 0, 0, 0];
-    for (const f of inB)
-      counts[Math.min(3, f.tracks.filter((t) => t[0] > 0 && t[5] === 'a').length)]++;
+    for (const f of inB) {
+      const n = Math.min(3, f.tracks.filter((t) => t[0] > 0 && t[5] === 'a').length);
+      counts[n] = (counts[n] ?? 0) + 1;
+    }
     const ap = apexes.filter((a) => a.t >= t0 && a.t < t0 + 5);
     const found = ap.filter((a) =>
       base.some((p) => Math.abs(p.t - a.t) <= 0.2 && Math.hypot(p.x - a.x, p.y - a.y) < 0.15 * H),

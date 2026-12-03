@@ -6,6 +6,7 @@ import type {
   DetectorReady,
 } from '../detect/detector';
 import { Cadence } from '../detect/cadence';
+import { slowDetectorWarning } from '../detect/slowWarning';
 import { integratedGpuHint } from '../detect/gpuInfo';
 import { computeLetterbox } from '../detect/letterbox';
 import {
@@ -62,6 +63,8 @@ export class DetectionController {
   private latest: DetectionResult | null = null;
   private readonly inferMs = new Ema(0.1);
   private readonly roundTripMs = new Ema(0.1);
+  /** Rounds in `roundTripMs`, to know when the average has left the cold first rounds behind. */
+  private rounds = 0;
   private readonly cadence = new Cadence();
 
   /** A new result arrived (e.g. redraw a paused frame). */
@@ -218,6 +221,7 @@ export class DetectionController {
     this.waitingVideo = null;
     this.inferMs.reset();
     this.roundTripMs.reset();
+    this.rounds = 0;
   }
 
   /**
@@ -268,6 +272,7 @@ export class DetectionController {
         this.latest = result;
         this.inferMs.add(result.inferMs);
         this.roundTripMs.add(tripMs);
+        this.rounds++;
         this.onResult?.();
       })
       .catch((err: unknown) => {
@@ -298,6 +303,11 @@ export class DetectionController {
       ['cadence', ready ? this.cadenceText() : '–'],
       ['balls', ready && this.latest !== null ? String(this.countBalls(this.latest)) : '–'],
     ];
+  }
+
+  /** A warning for the HUD when the detector is too slow to track with, else null. */
+  slowWarning(): string | null {
+    return this.ready === null ? null : slowDetectorWarning(this.roundTripMs.value, this.rounds);
   }
 
   /** "every 2 frames (30/s)": the detector's current spacing and rate. */

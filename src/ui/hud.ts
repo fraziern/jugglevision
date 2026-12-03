@@ -23,6 +23,11 @@ export class Hud {
     }
   }
 
+  /** Removes a line (a warning that no longer applies). */
+  delete(label: string): void {
+    if (this.values.delete(label)) this.dirty = true;
+  }
+
   has(label: string): boolean {
     return this.values.has(label);
   }

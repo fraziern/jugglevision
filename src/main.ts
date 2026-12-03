@@ -264,7 +264,7 @@ roiClient.onResult = (tSec, results, workerMs) => {
 detection.onStatusChange = () => {
   // Only once a frame has filled the HUD, so the detector lines stay below the others.
   if (hud.has('capture')) {
-    for (const [label, value] of detection.hudLines()) hud.set(label, value);
+    showDetectionHud();
   }
   videoCanvas.draw(); // boxes may have been cleared
   // A paused clip presents no new frame, so detect the one on screen once the model is ready.
@@ -422,7 +422,15 @@ function updateHud(mediaTimeSec: number, frameIndex: number | null): void {
       ? '–'
       : `${ringError.meanPx.toFixed(0)} px, ${(100 * ringError.farFraction).toFixed(0)}% over 0.05 H`,
   );
+  showDetectionHud();
+}
+
+/** The detector's lines, and a warning below them while it is too slow to track with. */
+function showDetectionHud(): void {
   for (const [label, value] of detection.hudLines()) hud.set(label, value);
+  const warning = detection.slowWarning();
+  if (warning === null) hud.delete('warning');
+  else hud.set('warning', warning);
 }
 
 function listenToVideo(video: HTMLVideoElement): void {
