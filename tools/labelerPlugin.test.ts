@@ -26,6 +26,10 @@ describe('labelerPlugin request checks', () => {
       clip: 'a.mp4',
       key: '0001234568',
     });
+    expect(parseRoute('peaks/a.mp4')).toEqual({ kind: 'peaks', clip: 'a.mp4' });
+    expect(parseRoute('peaks/..%2Fa.mp4')).toBeNull();
+    expect(parseRoute('peaks/a.mp4/extra')).toBeNull();
+    expect(parseRoute('peaks/a.txt')).toBeNull();
     expect(parseRoute('labels/..%2Fa.mp4')).toBeNull();
     expect(parseRoute('labels/a%5Cb.mp4')).toBeNull();
     expect(parseRoute('frame/a.mp4/..')).toBeNull();

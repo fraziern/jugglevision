@@ -1,6 +1,6 @@
 /**
- * Dev-server API for the ball labeler (SPEC 4.1): lists clips in fixtures-private/ and saves
- * labels and frame images there. Runs only under `vite` (dev), never in a build; refuses
+ * Dev-server API for the ball labeler (SPEC 4.1) and the peak labeler (SPEC 3.7): lists clips in
+ * fixtures-private/ and saves labels, frame images and ground-truth peaks there. Runs only under `vite` (dev), never in a build; refuses
  * anything but same-origin requests from this machine. Nothing leaves the PC.
  */
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
@@ -28,6 +28,7 @@ export function clipStem(clip: string): string {
 export type Route =
   | { kind: 'clips' }
   | { kind: 'labels'; clip: string }
+  | { kind: 'peaks'; clip: string }
   | { kind: 'frame'; clip: string; key: string };
 
 /** Parses the path after apiPrefix; null if it isn't a valid route. */
@@ -43,6 +44,9 @@ export function parseRoute(rest: string): Route | null {
   const [kind, clip, key] = parts;
   if (kind === 'labels' && parts.length === 2 && clip !== undefined && isClipName(clip)) {
     return { kind: 'labels', clip };
+  }
+  if (kind === 'peaks' && parts.length === 2 && clip !== undefined && isClipName(clip)) {
+    return { kind: 'peaks', clip };
   }
   if (
     kind === 'frame' &&
@@ -99,6 +103,7 @@ async function writeAtomic(file: string, data: Buffer | string): Promise<void> {
 
 export function labelerPlugin(fixturesDir: string): Plugin {
   const labelsDir = path.join(fixturesDir, 'labels');
+  const peaksDir = path.join(fixturesDir, 'peaks');
 
   async function handle(req: IncomingMessage, res: ServerResponse, route: Route): Promise<void> {
     const send = (status: number, body: unknown): void => {
@@ -121,11 +126,12 @@ export function labelerPlugin(fixturesDir: string): Plugin {
     if (!clips.includes(route.clip)) throw new HttpError(404, 'No such clip');
     const stem = clipStem(route.clip);
 
-    if (route.kind === 'labels') {
-      const file = path.join(labelsDir, `${stem}.json`);
+    if (route.kind === 'labels' || route.kind === 'peaks') {
+      const file = path.join(route.kind === 'labels' ? labelsDir : peaksDir, `${stem}.json`);
       if (req.method === 'GET') {
         const text = await readFile(file, 'utf8').catch(() => null);
-        if (text === null) throw new HttpError(404, 'No labels yet');
+        if (text === null)
+          throw new HttpError(404, route.kind === 'labels' ? 'No labels yet' : 'No peaks yet');
         res.setHeader('content-type', 'application/json');
         res.end(text);
         return;

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Peak Labeler</title>
+    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/labeler/labeler.css" />
+  </head>
+  <body>
+    <!-- Dev-only tool (SPEC 3.7): served by `npm run dev`, not part of the build. -->
+    <header class="toolbar">
+      <h1>Peak Labeler</h1>
+      <label>
+        Clip
+        <select id="clip-select">
+          <option value="" disabled selected>—</option>
+        </select>
+      </label>
+      <button id="prev-button" type="button" title="Back one frame (A / ←; Shift: 5 frames)">
+        ◀
+      </button>
+      <button id="play-button" type="button" title="Play / pause (Space)">Play</button>
+      <button id="next-button" type="button" title="Forward one frame (D / →; Shift: 5 frames)">
+        ▶
+      </button>
+      <label>
+        Speed
+        <select id="speed-select">
+          <option value="0.1">0.1×</option>
+          <option value="0.25" selected>0.25×</option>
+          <option value="0.5">0.5×</option>
+          <option value="1">1×</option>
+        </select>
+      </label>
+      <input id="seek-slider" type="range" min="0" max="0" step="any" value="0" aria-label="Seek" />
+      <span id="time-label" class="mono">–</span>
+    </header>
+    <div class="labeler-body">
+      <main id="stage" class="labeler-stage">
+        <canvas id="label-canvas"></canvas>
+        <p id="stage-message" class="stage-message">Choose a clip from fixtures-private/.</p>
+      </main>
+      <aside class="labeler-side">
+        <p id="save-status" class="mono">–</p>
+        <p id="progress" class="mono">–</p>
+        <details open>
+          <summary>Keys</summary>
+          <dl class="keys">
+            <dt>click</dt>
+            <dd>
+              mark a ball's apex on this frame (click the ball's center); clicking again nearby
+              corrects it
+            </dd>
+            <dt>right-click</dt>
+            <dd>delete the nearest mark on this frame</dd>
+            <dt>D → / A ←</dt>
+            <dd>next / previous frame (Shift: 5 frames)</dd>
+            <dt>Space</dt>
+            <dd>play / pause (at the chosen speed)</dd>
+            <dt>Z / Backspace</dt>
+            <dd>undo the last mark</dd>
+            <dt>] / [</dt>
+            <dd>jump to the next / previous mark</dd>
+            <dt>wheel, Shift-drag</dt>
+            <dd>zoom, pan; F fits</dd>
+          </dl>
+          <p class="hint">
+            An apex is where a thrown ball stops rising and starts falling. Play slowly, pause as a
+            ball nears the top, step to the frame where it is highest, and click its center. Marks
+            near the current time stay on screen (solid on this frame, faint on neighbors) so you
+            can see which throws are done. Marks are saved to fixtures-private/peaks/ as you go.
+            Mark every apex in a stretch you label, from its first throw to its last: the evaluation
+            (3.8) only scores the app's peaks between your first and last mark, and counts any it
+            finds there that you did not mark as extra.
+          </p>
+        </details>
+      </aside>
+    </div>
+    <script type="module" src="/src/peaks/main.ts"></script>
+  </body>
+</html>
