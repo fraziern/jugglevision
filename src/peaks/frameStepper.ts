@@ -1,6 +1,9 @@
 import { clipUrl, readClipMoov } from '../labeler/api';
 import { frameIndexAt, frameTimesFromMoov, seekTimeFor } from '../labeler/mp4Index';
 
+/** Steps of up to this many frames forward play instead of seeking (see `show`). */
+const maxPlayStepFrames = 8;
+
 /** Reported and indexed frame times agree to well under this. */
 const frameMatchSec = 0.0005;
 
@@ -114,6 +117,10 @@ export class FrameStepper {
     const i = Math.min(Math.max(index, 0), this.timesSec.length - 1);
     const expectSec = (this.timesSec[i] ?? 0) + this.offsetSec;
     if (this.frameT !== null && Math.abs(this.frameT - expectSec) < frameMatchSec) return;
+    // A seek decodes from the previous keyframe, which far into a clip costs hundreds of ms a
+    // step; playing a frame or two forward just decodes the next one. Try that for small steps.
+    const ahead = i - this.index;
+    if (ahead >= 1 && ahead <= maxPlayStepFrames && (await this.playTo(expectSec))) return;
     const seekSec =
       seekTimeFor(this.timesSec, i, this.video.duration - this.offsetSec) + this.offsetSec;
     const matches = (): boolean =>
@@ -132,6 +139,28 @@ export class FrameStepper {
         `Expected frame ${String(i)} at ${expectSec.toFixed(4)} s, the video shows ${this.frameT?.toFixed(4) ?? 'nothing'}: the frame index doesn't match this clip`,
       );
     }
+  }
+
+  /**
+   * Plays forward and pauses on the frame at `expectSec`. False if it overshot or timed out (the
+   * caller then seeks). Slow playback, so the pause lands before the next frame is presented.
+   */
+  private async playTo(expectSec: number): Promise<boolean> {
+    const matches = (): boolean =>
+      this.frameT !== null && Math.abs(this.frameT - expectSec) < frameMatchSec;
+    const reached = (): boolean => this.frameT !== null && this.frameT > expectSec - frameMatchSec;
+    this.video.playbackRate = 0.25;
+    try {
+      await this.video.play();
+      const deadlineMs = performance.now() + 1500;
+      while (!reached() && performance.now() < deadlineMs) {
+        await this.nextFrame(deadlineMs - performance.now());
+      }
+    } finally {
+      this.video.pause();
+    }
+    await this.nextFrame(40); // a frame presented just after the pause
+    return matches();
   }
 
   /** Shows the frame displayed at `tSec` (a time as Chrome reports it). */
