@@ -80,7 +80,7 @@ function draw(): void {
   if (ctx === null || w === 0 || h === 0) return;
   const v = state.view;
   ctx.setTransform(v.scale, 0, 0, v.scale, v.offsetX, v.offsetY);
-  ctx.drawImage(stepper.video, 0, 0, w, h);
+  ctx.drawImage(stepper.image, 0, 0, w, h);
   const t = stepper.frameT;
   if (state.data === null || t === null) return;
   const key = (x: number): number => Math.round(x * 1e6);
