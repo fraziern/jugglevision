@@ -64,7 +64,7 @@ npm run format     # apply Prettier
 
 ## Troubleshooting
 
-- **Balls are not tracked, or the HUD shows `detect ms` far above about 25–35 ms and `cadence every 8 frames`:** on a laptop, check that it is plugged in and that the Windows power mode is not a power-saving one. On battery with the Silent plan the GPU slows the detector about 5× (24 ms became 110–145 ms on an RTX 3070 Laptop), detections then arrive too rarely to follow a throw, and the tracker finds no balls. The same laptop plugged in tracked normally. The HUD shows a `warning` line (`detector slow (N ms a round): …`) when the smoothed detection round trip is over 80 ms after the first 15 rounds.
+- **Balls are not tracked, or the HUD shows `detect ms` far above about 25–35 ms and `cadence every 8 frames`:** on a laptop, check that it is plugged in and that the Windows power mode is not a power-saving one. On battery with the Silent plan the GPU slows the detector about 5× (24 ms became 110–145 ms on an RTX 3070 Laptop), detections then arrive too rarely to follow a throw, and the tracker finds no balls. The same laptop plugged in tracked normally. The HUD's first line, `version`, is the git commit the app was built from (`+dirty` when tracked files have uncommitted changes); a running dev server shows the current commit after a page reload. The HUD shows a `warning` line (`detector slow (N ms a round): …`) when the smoothed detection round trip is over 80 ms after the first 15 rounds.
 
 ## Deployment
 

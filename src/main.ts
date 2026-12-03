@@ -28,6 +28,7 @@ import {
   trackerOptionsForFrame,
   type TrackManagerOptions,
 } from './track/trackManager';
+import appVersion from 'virtual:git-version';
 import { Hud } from './ui/hud';
 import { Ema } from './util/ema';
 import { PlaybackControls } from './ui/playbackControls';
@@ -379,6 +380,7 @@ function updateHud(mediaTimeSec: number, frameIndex: number | null): void {
   const video = activeSource?.video;
   if (video === undefined) return;
   const stats = frameStats.snapshot();
+  hud.set('version', appVersion); // first, so it stays on top
   hud.set('capture', video.paused ? 'paused' : `${stats.captureFps.toFixed(1)} fps`);
   hud.set('clip', stats.clipFps > 0 ? `${stats.clipFps.toFixed(2)} fps` : '–');
   hud.set('missed', `${String(stats.missedFrames)} frames`);
