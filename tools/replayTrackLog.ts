@@ -223,3 +223,23 @@ if (process.env.BUCKETS !== undefined) {
     );
   }
 }
+
+if (process.env.TIMELINE !== undefined) {
+  // Per 5 s: frames with 0–3 confirmed active tracks, real apexes, and replay peaks found.
+  const fr = log.records.filter((r): r is Extract<Rec, { k: 'f' }> => r.k === 'f');
+  const last = fr[fr.length - 1]?.t ?? 0;
+  for (let t0 = 0; t0 < last; t0 += 5) {
+    const inB = fr.filter((f) => f.t >= t0 && f.t < t0 + 5);
+    const counts = [0, 0, 0, 0];
+    for (const f of inB)
+      counts[Math.min(3, f.tracks.filter((t) => t[0] > 0 && t[5] === 'a').length)]++;
+    const ap = apexes.filter((a) => a.t >= t0 && a.t < t0 + 5);
+    const found = ap.filter((a) =>
+      base.some((p) => Math.abs(p.t - a.t) <= 0.2 && Math.hypot(p.x - a.x, p.y - a.y) < 0.15 * H),
+    ).length;
+    const pk = base.filter((p) => p.t >= t0 && p.t < t0 + 5).length;
+    console.log(
+      `  ${String(t0).padStart(2)}–${String(t0 + 5).padStart(2)} s: confirmed-active tracks per frame 0/1/2/3+ = ${counts.map((c) => String(Math.round((100 * c) / Math.max(1, inB.length))).padStart(3)).join('/')}%, real apexes ${String(ap.length)}, found ${String(found)}, peaks ${String(pk)}`,
+    );
+  }
+}
