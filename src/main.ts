@@ -69,6 +69,31 @@ const frameStats = new FrameStats();
 const trackLog = new TrackLog();
 /** The frame on screen, so detector and color-search results can say when they arrived. */
 let lastFrameSec = 0;
+
+/**
+ * Stalls of the main thread go in the track log as notes, with what Chrome says ran (long
+ * animation frames name the scripts), so a stutter in a saved log can be traced to its cause.
+ */
+if (typeof PerformanceObserver !== 'undefined') {
+  interface LoafEntry extends PerformanceEntry {
+    blockingDuration?: number;
+    scripts?: { sourceFunctionName?: string; sourceURL?: string; duration: number }[];
+  }
+  try {
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries() as LoafEntry[]) {
+        const top = [...(entry.scripts ?? [])].sort((a, b) => b.duration - a.duration)[0];
+        const where =
+          top === undefined
+            ? ''
+            : ` ${top.sourceFunctionName ?? ''} ${(top.sourceURL ?? '').split('/').pop() ?? ''}`;
+        trackLog.note(lastFrameSec, `long frame ${entry.duration.toFixed(0)} ms${where}`);
+      }
+    }).observe({ type: 'long-animation-frame', buffered: false });
+  } catch {
+    // An older Chrome without long animation frames: no notes.
+  }
+}
 let tracker = new TrackManager({
   onEvent: (e) => {
     trackLog.event(e);
