@@ -192,10 +192,14 @@ async function navigate(action: () => Promise<void>): Promise<void> {
 const stepBy = (frames: number): Promise<void> =>
   navigate(() => stepper.show(stepper.index + frames));
 
-function togglePlay(): void {
+/** Speed of the S key: a little faster than the default, to move between peaks. */
+const fastRate = 0.5;
+
+/** Plays at `rate` (the Speed menu's when omitted), or pauses if playing. */
+function togglePlay(rate: number = Number(el.speed.value)): void {
   if (state.data === null) return;
   if (stepper.playing) stepper.pause();
-  else void stepper.play(Number(el.speed.value)).catch(showError);
+  else void stepper.play(rate).catch(showError);
   updateUi();
 }
 
@@ -344,6 +348,7 @@ window.addEventListener('keydown', (e) => {
   if (key === 'd' || key === 'arrowright') void stepBy(frames);
   else if (key === 'a' || key === 'arrowleft') void stepBy(-frames);
   else if (key === ' ') togglePlay();
+  else if (key === 's') togglePlay(fastRate);
   else if (key === 'z' || key === 'backspace') undo();
   else if (key === ']') jumpToMark(1);
   else if (key === '[') jumpToMark(-1);
@@ -356,7 +361,9 @@ window.addEventListener('keydown', (e) => {
 });
 el.prev.addEventListener('click', () => void stepBy(-1));
 el.next.addEventListener('click', () => void stepBy(1));
-el.play.addEventListener('click', togglePlay);
+el.play.addEventListener('click', () => {
+  togglePlay();
+});
 el.speed.addEventListener('change', () => {
   stepper.video.playbackRate = Number(el.speed.value);
   el.speed.blur();
