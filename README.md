@@ -62,6 +62,10 @@ npm run format     # apply Prettier
 - **Recording test clips:** see [docs/recording-fixtures.md](docs/recording-fixtures.md). Clips go in `fixtures-private/`, which is gitignored and must never be committed.
 - **Code layout and conventions:** see [CLAUDE.md](CLAUDE.md).
 
+## Troubleshooting
+
+- **Balls are not tracked, or the HUD shows `detect ms` far above about 25–35 ms and `cadence every 8 frames`:** on a laptop, check that it is plugged in and that the Windows power mode is not a power-saving one. On battery with the Silent plan the GPU slows the detector about 5× (24 ms became 110–145 ms on an RTX 3070 Laptop), detections then arrive too rarely to follow a throw, and the tracker finds no balls. The same laptop plugged in tracked normally.
+
 ## Deployment
 
 See [DEPLOYMENT.md](DEPLOYMENT.md).
