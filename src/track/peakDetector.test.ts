@@ -7,7 +7,7 @@ const gPxPerS2 = 2400;
 const fps = 60;
 
 /** A track view with just what the detector reads. */
-function track(id: number, trail: TrailPoint[], status: TrackStatus = 'active'): Track {
+function track(id: number, trail: TrailPoint[], status: TrackStatus = 'active', sizePx = 0): Track {
   const last = trail[trail.length - 1];
   return {
     id,
@@ -22,6 +22,7 @@ function track(id: number, trail: TrailPoint[], status: TrackStatus = 'active'):
     hits: 10,
     missedRounds: 0,
     coastSec: 0,
+    sizePx,
     trail,
   };
 }
@@ -317,7 +318,37 @@ describe('PeakDetector: one flight', () => {
     expect(run({ minPeakGapSec: 0.5 })).toBe(1);
   });
 
+  it('accepts a noisier trail for a bigger ball: the residual limit scales with its size', () => {
+    // 6 px of noise per axis is about 8.5 px RMS: more than the 4 px floor, under 0.18 × a 90 px ball.
+    const report = (sizePx: number, opts: { maxRmsBallFrac?: number } = {}): number => {
+      let total = 0;
+      for (const seed of [1, 2, 3, 4, 5]) {
+        const rand = seededRandom(seed);
+        const gauss = (): number =>
+          Math.sqrt(-2 * Math.log(rand() + 1e-12)) * Math.cos(2 * Math.PI * rand());
+        const detector = new PeakDetector(opts);
+        const trail: TrailPoint[] = [];
+        for (let i = 0; i < 40; i++) {
+          const t = i / fps;
+          const p = flight(t);
+          trail.push({
+            tSec: t,
+            xPx: p.xPx + 6 * gauss(),
+            yPx: p.yPx + 6 * gauss(),
+            ...(i === 0 ? { gap: true } : {}),
+          });
+          total += detector.update(t, [track(1, [...trail], 'active', sizePx)], gPxPerS2).length;
+        }
+      }
+      return total;
+    };
+    expect(report(0)).toBeLessThan(2); // a ball of unknown size: the floor only, so noise is refused
+    expect(report(90)).toBeGreaterThanOrEqual(4); // a big ball: most of the five flights are found
+    expect(report(90, { maxRmsBallFrac: 0.01 })).toBe(report(0)); // the fraction is what lets them in
+  });
+
   it('validates its options', () => {
+    expect(() => new PeakDetector({ maxRmsBallFrac: 0 })).toThrow(RangeError);
     expect(() => new PeakDetector({ windowsSec: [] })).toThrow(RangeError);
     expect(() => new PeakDetector({ windowsSec: [0.3, -1] })).toThrow(RangeError);
     expect(() => new PeakDetector({ maxRmsPx: 0 })).toThrow(RangeError);

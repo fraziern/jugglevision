@@ -266,6 +266,8 @@ export interface Track {
   readonly coastSec: number;
   /** Filtered positions at the last frames. */
   readonly trail: readonly TrailPoint[];
+  /** The ball's size in the frame: a running average of its matched boxes' longer side. */
+  readonly sizePx: number;
 }
 
 interface InternalTrack {
@@ -1216,6 +1218,7 @@ function toView(t: InternalTrack, nowSec: number): Track {
     hits: t.hits,
     missedRounds: t.missedRounds,
     trail: t.trail,
+    sizePx: t.sizePx,
   };
 }
 

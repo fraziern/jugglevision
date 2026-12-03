@@ -39,8 +39,14 @@ export interface PeakDetectorOptions {
   windowsSec?: readonly number[];
   /** Fewest trail points in a fit. Default 6. */
   minSamples?: number;
-  /** Largest RMS residual (x and y together) for a window to count as one free flight. Default 4 px at 720 px high. */
+  /** The least RMS residual (x and y together) allowed for a window to count as one free flight: the limit never goes below this. Default 4 px at 720 px high. */
   maxRmsPx?: number;
+  /**
+   * The residual limit also grows with the ball: `maxRmsBallFrac` × the track's ball size, if that
+   * is more than `maxRmsPx`. The live trail carries the jitter of the color-search blobs, which is
+   * a share of the ball's size (a 90 px ball jitters by 15 px, a 36 px one by 6). Default 0.18.
+   */
+  maxRmsBallFrac?: number;
   /** An apex this far ahead of now means the ball is still rising. Default 0.025 s. */
   risingMarginSec?: number;
   /** Without a clean fit for this long, a track may report its next peak. Default 0.15 s. */
@@ -141,6 +147,7 @@ export class PeakDetector {
   private readonly windowsSec: readonly number[];
   private readonly minSamples: number;
   private readonly maxRmsPx: number;
+  private readonly maxRmsBallFrac: number;
   private readonly risingMarginSec: number;
   private readonly rearmAfterSec: number;
   private readonly maxStaleSec: number;
@@ -153,6 +160,7 @@ export class PeakDetector {
     this.windowsSec = opts.windowsSec ?? [0.4, 0.3, 0.22, 0.16, 0.12];
     this.minSamples = opts.minSamples ?? 6;
     this.maxRmsPx = opts.maxRmsPx ?? 4;
+    this.maxRmsBallFrac = opts.maxRmsBallFrac ?? 0.18;
     this.risingMarginSec = opts.risingMarginSec ?? 0.025;
     this.rearmAfterSec = opts.rearmAfterSec ?? 0.15;
     this.maxStaleSec = opts.maxStaleSec ?? 0.25;
@@ -163,6 +171,7 @@ export class PeakDetector {
     for (const [name, value] of [
       ['minSamples', this.minSamples],
       ['maxRmsPx', this.maxRmsPx],
+      ['maxRmsBallFrac', this.maxRmsBallFrac],
       ['risingMarginSec', this.risingMarginSec],
       ['rearmAfterSec', this.rearmAfterSec],
       ['maxStaleSec', this.maxStaleSec],
@@ -205,7 +214,8 @@ export class PeakDetector {
       this.states.set(track.id, state);
       const newest = track.trail[track.trail.length - 1];
       const stale = newest === undefined || tNowSec - newest.tSec > this.maxTrailAgeSec;
-      const fit = stale ? null : this.bestFit(track.trail, tNowSec, gPxPerS2);
+      const limitPx = Math.max(this.maxRmsPx, this.maxRmsBallFrac * track.sizePx);
+      const fit = stale ? null : this.bestFit(track.trail, tNowSec, gPxPerS2, limitPx);
       if (fit === null) {
         if (tNowSec - state.lastFitSec > this.rearmAfterSec) {
           state.armed = false;
@@ -246,7 +256,12 @@ export class PeakDetector {
   }
 
   /** The longest trail window, from the last gap on, that is one clean parabola. */
-  private bestFit(trail: readonly TrailPoint[], tNowSec: number, gPxPerS2: number): ApexFit | null {
+  private bestFit(
+    trail: readonly TrailPoint[],
+    tNowSec: number,
+    gPxPerS2: number,
+    maxRmsPx: number,
+  ): ApexFit | null {
     // The trail from its last restart-gap on: a gap is a throw, a catch or a jump.
     let from = 0;
     for (let i = trail.length - 1; i >= 0; i--) {
@@ -265,7 +280,7 @@ export class PeakDetector {
       const points = trail.slice(start);
       if (points.length < this.minSamples) continue;
       const fit = fitApex(points, gPxPerS2, this.minSamples);
-      if (fit !== null && fit.rmsPx <= this.maxRmsPx) fits.push(fit);
+      if (fit !== null && fit.rmsPx <= maxRmsPx) fits.push(fit);
     }
     if (fits.length === 0) return null;
     const best = Math.min(...fits.map((f) => f.rmsPx));
