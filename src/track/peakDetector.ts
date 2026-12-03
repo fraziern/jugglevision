@@ -171,7 +171,6 @@ export class PeakDetector {
     for (const [name, value] of [
       ['minSamples', this.minSamples],
       ['maxRmsPx', this.maxRmsPx],
-      ['maxRmsBallFrac', this.maxRmsBallFrac],
       ['risingMarginSec', this.risingMarginSec],
       ['rearmAfterSec', this.rearmAfterSec],
       ['maxStaleSec', this.maxStaleSec],
@@ -180,6 +179,9 @@ export class PeakDetector {
     ] as const) {
       if (!(value > 0) || !Number.isFinite(value)) throw new RangeError(`${name} must be positive`);
     }
+    // Zero turns the ball-size scaling off.
+    if (!(this.maxRmsBallFrac >= 0) || !Number.isFinite(this.maxRmsBallFrac))
+      throw new RangeError('maxRmsBallFrac must be zero or positive');
   }
 
   /** Forget every track (a seek, a source switch). */
@@ -214,7 +216,8 @@ export class PeakDetector {
       this.states.set(track.id, state);
       const newest = track.trail[track.trail.length - 1];
       const stale = newest === undefined || tNowSec - newest.tSec > this.maxTrailAgeSec;
-      const limitPx = Math.max(this.maxRmsPx, this.maxRmsBallFrac * track.sizePx);
+      const scaledPx = this.maxRmsBallFrac * track.sizePx;
+      const limitPx = Number.isFinite(scaledPx) ? Math.max(this.maxRmsPx, scaledPx) : this.maxRmsPx;
       const fit = stale ? null : this.bestFit(track.trail, tNowSec, gPxPerS2, limitPx);
       if (fit === null) {
         if (tNowSec - state.lastFitSec > this.rearmAfterSec) {

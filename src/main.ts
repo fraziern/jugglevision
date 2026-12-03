@@ -407,11 +407,11 @@ function scorePeaks(tSec: number): { tSec: number }[] {
 function updateHud(mediaTimeSec: number, frameIndex: number | null): void {
   const video = activeSource?.video;
   if (video === undefined) return;
-  const stats = frameStats.snapshot();
+  const frame = frameStats.snapshot();
   hud.set('version', appVersion); // first, so it stays on top
-  hud.set('capture', video.paused ? 'paused' : `${stats.captureFps.toFixed(1)} fps`);
-  hud.set('clip', stats.clipFps > 0 ? `${stats.clipFps.toFixed(2)} fps` : '–');
-  hud.set('missed', `${String(stats.missedFrames)} frames`);
+  hud.set('capture', video.paused ? 'paused' : `${frame.captureFps.toFixed(1)} fps`);
+  hud.set('clip', frame.clipFps > 0 ? `${frame.clipFps.toFixed(2)} fps` : '–');
+  hud.set('missed', `${String(frame.missedFrames)} frames`);
   hud.set('decoder drops', String(video.getVideoPlaybackQuality().droppedVideoFrames));
   hud.set('seeks/jumps', String(scheduler.discontinuityCount));
   hud.set('frame cpu', Number.isNaN(frameCpuMs.value) ? '–' : `${frameCpuMs.value.toFixed(2)} ms`);

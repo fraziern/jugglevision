@@ -344,11 +344,14 @@ describe('PeakDetector: one flight', () => {
     };
     expect(report(0)).toBeLessThan(2); // a ball of unknown size: the floor only, so noise is refused
     expect(report(90)).toBeGreaterThanOrEqual(4); // a big ball: most of the five flights are found
-    expect(report(90, { maxRmsBallFrac: 0.01 })).toBe(report(0)); // the fraction is what lets them in
+    expect(report(90, { maxRmsBallFrac: 0 })).toBe(report(0)); // the fraction is what lets them in
+    expect(report(Number.NaN)).toBe(report(0)); // an unusable size falls back to the floor
   });
 
   it('validates its options', () => {
-    expect(() => new PeakDetector({ maxRmsBallFrac: 0 })).toThrow(RangeError);
+    expect(() => new PeakDetector({ maxRmsBallFrac: -0.1 })).toThrow(RangeError);
+    expect(() => new PeakDetector({ maxRmsBallFrac: Number.NaN })).toThrow(RangeError);
+    expect(() => new PeakDetector({ maxRmsBallFrac: 0 })).not.toThrow(); // scaling off
     expect(() => new PeakDetector({ windowsSec: [] })).toThrow(RangeError);
     expect(() => new PeakDetector({ windowsSec: [0.3, -1] })).toThrow(RangeError);
     expect(() => new PeakDetector({ maxRmsPx: 0 })).toThrow(RangeError);
