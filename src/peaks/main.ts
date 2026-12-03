@@ -189,7 +189,24 @@ async function navigate(action: () => Promise<void>): Promise<void> {
   }
 }
 
-const stepBy = (frames: number): Promise<void> => navigate(() => stepper.step(frames));
+/** Frame steps asked for while one was still seeking: none is dropped, they run together. */
+let pendingFrames = 0;
+let stepping = false;
+
+async function stepBy(frames: number): Promise<void> {
+  pendingFrames += frames;
+  if (stepping) return; // the running loop takes it
+  stepping = true;
+  try {
+    while (pendingFrames !== 0) {
+      const n = pendingFrames;
+      pendingFrames = 0;
+      await navigate(() => stepper.step(n));
+    }
+  } finally {
+    stepping = false;
+  }
+}
 
 /** Speed of the S key: a little faster than the default, to move between peaks. */
 const fastRate = 0.5;
