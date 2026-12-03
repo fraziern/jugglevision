@@ -1,54 +1,27 @@
 import { clipUrl, readClipMoov } from '../labeler/api';
 import { frameIndexAt, frameTimesFromMoov, seekTimeFor } from '../labeler/mp4Index';
 
-/** Forward steps of up to this many frames play to the frame instead of seeking (see `moveVideoTo`). */
+/** Steps of up to this many frames forward play instead of seeking (see `show`). */
 const maxPlayStepFrames = 8;
-/** Backward steps up to this far re-decode a short run ending on the target (see `moveVideoTo`). */
-const maxBackStepFrames = 24;
-/** Frames decoded before the target on a backward step, kept so the next steps back are free. */
-const backPrefetchFrames = 16;
-/** Decoded frames kept for stepping back (full-size bitmaps, ~8 MB each at 1080p). */
-const cacheFrames = 28;
 
 /** Reported and indexed frame times agree to well under this. */
 const frameMatchSec = 0.0005;
-
-interface Shown {
-  index: number;
-  bitmap: ImageBitmap;
-}
 
 /**
  * Plays a clip and shows any frame by index, exactly: the frame times come from the MP4's own
  * index (not estimated from a frame rate), and a seek goes to the middle of the frame's display
  * interval and waits for that very frame. `frameT` is the presentation time Chrome reports for
  * the frame on screen, the same clock the app's pipeline uses (rVFC `mediaTime`).
- *
- * A seek decodes from the previous keyframe, hundreds of ms far into a clip. So stepping forward
- * plays a frame at a time (cheap), and the frames the video moves past are kept as bitmaps:
- * stepping back shows them without touching the video. A backward step that isn't cached seeks
- * a few frames earlier and plays forward, keeping those frames for the next steps back.
  */
 export class FrameStepper {
   readonly video = document.createElement('video');
-  /** Called when the frame on screen changes (playback, a step, a seek). */
+  /** Presentation time of the frame on screen, or null before the first frame. */
+  frameT: number | null = null;
+  /** Called on each presented frame (during playback, and after a seek). */
   onFrame: (() => void) | null = null;
   private timesSec: number[] = [];
   private offsetSec = 0;
   private waiters: (() => void)[] = [];
-  /** Presentation time of the frame the video itself is on (rVFC mediaTime). */
-  private videoT: number | null = null;
-  /** A cached frame shown instead of the video's own, or null when the video is on screen. */
-  private shown: Shown | null = null;
-  private readonly cache = new Map<number, ImageBitmap>();
-  private pending: Promise<void>[] = [];
-  /** Bumped by `load`, so a bitmap finishing for a previous clip is dropped. */
-  private epoch = 0;
-  /** True while a step moves the video: presented frames are cached, not announced. */
-  private capturing = false;
-  private quiet = false;
-  /** True from `play()` until paused: the Play button's state, not the video's. */
-  private userPlaying = false;
 
   constructor(parent: HTMLElement) {
     this.video.className = 'labeler-video';
@@ -56,16 +29,15 @@ export class FrameStepper {
     this.video.preload = 'auto';
     // In the page, under the canvas: Chrome only presents (and reports) frames it composites.
     parent.prepend(this.video);
-    const onVideoFrame: VideoFrameRequestCallback = (_now, meta) => {
-      this.videoT = meta.mediaTime;
-      if (this.capturing) this.capture(this.indexAt(meta.mediaTime));
+    const onFrame: VideoFrameRequestCallback = (_now, meta) => {
+      this.frameT = meta.mediaTime;
       const waiters = this.waiters;
       this.waiters = [];
       for (const w of waiters) w();
-      if (!this.quiet) this.onFrame?.();
-      this.video.requestVideoFrameCallback(onVideoFrame);
+      this.onFrame?.();
+      this.video.requestVideoFrameCallback(onFrame);
     };
-    this.video.requestVideoFrameCallback(onVideoFrame);
+    this.video.requestVideoFrameCallback(onFrame);
   }
 
   get frameCount(): number {
@@ -76,49 +48,13 @@ export class FrameStepper {
     return this.video.duration;
   }
 
-  /** What to draw: the cached frame being shown, else the video. */
-  get image(): CanvasImageSource {
-    return this.shown?.bitmap ?? this.video;
-  }
-
-  /** Presentation time of the frame on screen, or null before the first frame. */
-  get frameT(): number | null {
-    if (this.shown !== null) return this.timeOf(this.shown.index);
-    return this.videoT;
-  }
-
   /** Index of the frame on screen. */
   get index(): number {
-    return this.shown?.index ?? this.videoIndex();
-  }
-
-  /** True while the user's playback runs (stepping plays the video internally without this). */
-  get playing(): boolean {
-    return this.userPlaying && !this.video.paused;
-  }
-
-  private timeOf(i: number): number {
-    return (this.timesSec[i] ?? 0) + this.offsetSec;
-  }
-
-  private indexAt(mediaTime: number): number {
-    return frameIndexAt(this.timesSec, mediaTime - this.offsetSec, frameMatchSec);
-  }
-
-  private videoIndex(): number {
-    return this.indexAt(this.videoT ?? 0);
-  }
-
-  private videoAt(i: number): boolean {
-    return this.videoT !== null && Math.abs(this.videoT - this.timeOf(i)) < frameMatchSec;
+    return frameIndexAt(this.timesSec, (this.frameT ?? 0) - this.offsetSec, frameMatchSec);
   }
 
   async load(clip: string): Promise<void> {
-    this.epoch++;
-    this.clearCache();
-    this.shown = null;
-    this.videoT = null;
-    this.userPlaying = false;
+    this.frameT = null;
     const loaded = new Promise<void>((resolve, reject) => {
       this.video.addEventListener(
         'loadeddata',
@@ -143,7 +79,7 @@ export class FrameStepper {
     this.offsetSec = 0;
     if (this.timesSec.length === 0) throw new Error(`${clip} has no video frames`);
     // Calibrate: the first frame gives the offset between the index and Chrome's times.
-    // (The frame callback sets videoT while we wait, so read it through a method.)
+    // (The frame callback sets frameT while we wait, so read it through a method.)
     if (this.presented() === null) await this.nextFrame(1000);
     if (this.presented() === null) {
       this.video.currentTime = 0;
@@ -158,6 +94,17 @@ export class FrameStepper {
     }
   }
 
+  /**
+   * Pauses and lets the last playback frame land, so `frameT` is the frame actually on screen.
+   * (A frame can still be presented just after pause(); stepping from a stale `frameT` would
+   * seek to a frame the video has already passed.)
+   */
+  private async settle(): Promise<void> {
+    if (this.video.paused) return;
+    this.video.pause();
+    await this.nextFrame(150);
+  }
+
   /** Shows the frame `frames` steps from the one on screen (negative: back). */
   async step(frames: number): Promise<void> {
     await this.settle();
@@ -168,176 +115,75 @@ export class FrameStepper {
   async show(index: number): Promise<void> {
     await this.settle();
     const i = Math.min(Math.max(index, 0), this.timesSec.length - 1);
-    if (this.shown !== null ? this.shown.index === i : this.videoAt(i)) return;
-    const cached = this.cache.get(i);
-    if (cached !== undefined) {
-      this.shown = { index: i, bitmap: cached };
-      this.onFrame?.();
-      return;
+    const expectSec = (this.timesSec[i] ?? 0) + this.offsetSec;
+    if (this.frameT !== null && Math.abs(this.frameT - expectSec) < frameMatchSec) return;
+    // A seek decodes from the previous keyframe, which far into a clip costs hundreds of ms a
+    // step; playing a frame or two forward just decodes the next one. Try that for small steps.
+    const ahead = i - this.index;
+    if (ahead >= 1 && ahead <= maxPlayStepFrames && (await this.playTo(expectSec))) return;
+    const seekSec =
+      seekTimeFor(this.timesSec, i, this.video.duration - this.offsetSec) + this.offsetSec;
+    const matches = (): boolean =>
+      this.frameT !== null && Math.abs(this.frameT - expectSec) < frameMatchSec;
+    // A frame left over from playback can arrive after the seek and replace the wanted one:
+    // seek again once before giving up.
+    for (let attempt = 0; attempt < 2 && !matches(); attempt++) {
+      this.video.currentTime = seekSec;
+      const deadlineMs = performance.now() + 3000;
+      while (!matches() && performance.now() < deadlineMs) {
+        await this.nextFrame(deadlineMs - performance.now());
+      }
     }
-    // The video is about to leave the frame it is on: keep it for stepping back.
-    await this.captureVideoFrame();
-    await this.moveVideoTo(i);
-  }
-
-  /** Shows the frame displayed at `tSec` (a time as Chrome reports it). */
-  showTime(tSec: number): Promise<void> {
-    return this.show(this.indexAt(tSec));
-  }
-
-  /** Plays from the frame on screen at `rate` (1 = real time). Frames arrive via `onFrame`. */
-  async play(rate: number): Promise<void> {
-    if (this.shown !== null) await this.moveVideoTo(this.shown.index);
-    this.video.playbackRate = rate;
-    this.userPlaying = true;
-    await this.video.play();
-  }
-
-  pause(): void {
-    this.userPlaying = false;
-    this.video.pause();
+    if (!matches()) {
+      throw new Error(
+        `Expected frame ${String(i)} at ${expectSec.toFixed(4)} s, the video shows ${this.frameT?.toFixed(4) ?? 'nothing'}: the frame index doesn't match this clip`,
+      );
+    }
   }
 
   /**
-   * Pauses playback and lets the last playback frame land, so the frame on screen is the one
-   * the video is on. (A frame can still be presented just after pause().)
+   * Plays forward and pauses on the frame at `expectSec`. False if it overshot or timed out (the
+   * caller then seeks). Slow playback, so the pause lands before the next frame is presented.
    */
-  private async settle(): Promise<void> {
-    if (this.video.paused) return;
-    this.pause();
-    await this.nextFrame(150);
-  }
-
-  /**
-   * Makes the video show frame `i` (then `shown` is null). Cheapest way first: a short forward
-   * step plays; a short backward step seeks a few frames earlier and plays up to `i`, caching
-   * the frames on the way; anything else seeks. If playing overshoots, `i` was cached on the way.
-   */
-  private async moveVideoTo(i: number): Promise<void> {
-    this.quiet = true;
-    try {
-      const ahead = i - this.videoIndex();
-      if (ahead >= 1 && ahead <= maxPlayStepFrames) {
-        this.capturing = true;
-        await this.playTo(this.timeOf(i), 0.25);
-      } else if (ahead < 0 && ahead >= -maxBackStepFrames) {
-        this.capturing = true;
-        const start = Math.max(0, i - backPrefetchFrames);
-        await this.seekExact(start);
-        if (start < i) await this.playTo(this.timeOf(i), 1);
-      }
-      this.capturing = false;
-      await Promise.all(this.pending);
-      this.pending = [];
-      const cached = this.cache.get(i);
-      if (this.videoAt(i)) this.shown = null;
-      else if (cached !== undefined) this.shown = { index: i, bitmap: cached };
-      else {
-        await this.seekExact(i);
-        this.shown = null;
-      }
-    } finally {
-      this.capturing = false;
-      this.quiet = false;
-    }
-    this.onFrame?.();
-  }
-
-  /** Plays forward and pauses at the frame at `expectSec` (or after a timeout). */
-  private async playTo(expectSec: number, rate: number): Promise<void> {
-    this.video.playbackRate = rate;
+  private async playTo(expectSec: number): Promise<boolean> {
+    const matches = (): boolean =>
+      this.frameT !== null && Math.abs(this.frameT - expectSec) < frameMatchSec;
+    const reached = (): boolean => this.frameT !== null && this.frameT > expectSec - frameMatchSec;
+    this.video.playbackRate = 0.25;
     try {
       await this.video.play();
-      const deadlineMs = performance.now() + 2000;
-      while (!this.reached(expectSec) && performance.now() < deadlineMs) {
+      const deadlineMs = performance.now() + 1500;
+      while (!reached() && performance.now() < deadlineMs) {
         await this.nextFrame(deadlineMs - performance.now());
       }
     } finally {
       this.video.pause();
     }
     await this.nextFrame(40); // a frame presented just after the pause
+    return matches();
   }
 
-  private reached(expectSec: number): boolean {
-    return this.videoT !== null && this.videoT > expectSec - frameMatchSec;
+  /** Shows the frame displayed at `tSec` (a time as Chrome reports it). */
+  showTime(tSec: number): Promise<void> {
+    return this.show(frameIndexAt(this.timesSec, tSec - this.offsetSec, frameMatchSec));
   }
 
-  /** Seeks to the middle of frame `i`'s display interval and waits for exactly that frame. */
-  private async seekExact(i: number): Promise<void> {
-    if (this.videoAt(i)) return;
-    const seekSec =
-      seekTimeFor(this.timesSec, i, this.video.duration - this.offsetSec) + this.offsetSec;
-    // A frame left over from playback can arrive after the seek and replace the wanted one:
-    // seek again once before giving up.
-    for (let attempt = 0; attempt < 2 && !this.videoAt(i); attempt++) {
-      this.video.currentTime = seekSec;
-      const deadlineMs = performance.now() + 3000;
-      while (!this.videoAt(i) && performance.now() < deadlineMs) {
-        await this.nextFrame(deadlineMs - performance.now());
-      }
-    }
-    if (!this.videoAt(i)) {
-      throw new Error(
-        `Expected frame ${String(i)} at ${this.timeOf(i).toFixed(4)} s, the video shows ${this.videoT?.toFixed(4) ?? 'nothing'}: the frame index doesn't match this clip`,
-      );
-    }
+  /** Plays from the frame on screen at `rate` (1 = real time). Frames arrive via `onFrame`. */
+  play(rate: number): Promise<void> {
+    this.video.playbackRate = rate;
+    return this.video.play();
   }
 
-  // --- frame cache -------------------------------------------------------------------------
-
-  /** Keeps the frame the video is on, if the video is what is on screen. */
-  private async captureVideoFrame(): Promise<void> {
-    if (this.shown !== null || this.videoT === null) return;
-    const i = this.videoIndex();
-    if (this.cache.has(i)) return;
-    const epoch = this.epoch;
-    const bitmap = await createImageBitmap(this.video);
-    this.store(i, bitmap, epoch);
+  pause(): void {
+    this.video.pause();
   }
 
-  /** Starts keeping the frame the video presents now (called from the frame callback). */
-  private capture(i: number): void {
-    if (this.cache.has(i)) return;
-    const epoch = this.epoch;
-    this.pending.push(
-      createImageBitmap(this.video).then((bitmap) => {
-        this.store(i, bitmap, epoch);
-      }),
-    );
-  }
-
-  private store(i: number, bitmap: ImageBitmap, epoch: number): void {
-    if (epoch !== this.epoch || this.cache.has(i)) {
-      bitmap.close();
-      return;
-    }
-    this.cache.set(i, bitmap);
-    // Over the limit: drop the frames farthest from this one (never the one on screen).
-    while (this.cache.size > cacheFrames) {
-      let farthest = -1;
-      let farthestDistance = -1;
-      for (const k of this.cache.keys()) {
-        if (k === this.shown?.index) continue;
-        const d = Math.abs(k - i);
-        if (d > farthestDistance) {
-          farthest = k;
-          farthestDistance = d;
-        }
-      }
-      if (farthest < 0) break;
-      this.cache.get(farthest)?.close();
-      this.cache.delete(farthest);
-    }
-  }
-
-  private clearCache(): void {
-    for (const bitmap of this.cache.values()) bitmap.close();
-    this.cache.clear();
-    this.pending = [];
+  get playing(): boolean {
+    return !this.video.paused;
   }
 
   private presented(): number | null {
-    return this.videoT;
+    return this.frameT;
   }
 
   private nextFrame(timeoutMs: number): Promise<void> {
