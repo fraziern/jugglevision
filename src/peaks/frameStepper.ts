@@ -91,19 +91,41 @@ export class FrameStepper {
     }
   }
 
+  /**
+   * Pauses and lets the last playback frame land, so `frameT` is the frame actually on screen.
+   * (A frame can still be presented just after pause(); stepping from a stale `frameT` would
+   * seek to a frame the video has already passed.)
+   */
+  private async settle(): Promise<void> {
+    if (this.video.paused) return;
+    this.video.pause();
+    await this.nextFrame(150);
+  }
+
+  /** Shows the frame `frames` steps from the one on screen (negative: back). */
+  async step(frames: number): Promise<void> {
+    await this.settle();
+    await this.show(this.index + frames);
+  }
+
   /** Shows frame `index` (clamped to the clip). */
   async show(index: number): Promise<void> {
-    this.video.pause();
+    await this.settle();
     const i = Math.min(Math.max(index, 0), this.timesSec.length - 1);
     const expectSec = (this.timesSec[i] ?? 0) + this.offsetSec;
     if (this.frameT !== null && Math.abs(this.frameT - expectSec) < frameMatchSec) return;
-    this.video.currentTime =
+    const seekSec =
       seekTimeFor(this.timesSec, i, this.video.duration - this.offsetSec) + this.offsetSec;
-    const deadlineMs = performance.now() + 3000;
     const matches = (): boolean =>
       this.frameT !== null && Math.abs(this.frameT - expectSec) < frameMatchSec;
-    while (!matches() && performance.now() < deadlineMs) {
-      await this.nextFrame(deadlineMs - performance.now());
+    // A frame left over from playback can arrive after the seek and replace the wanted one:
+    // seek again once before giving up.
+    for (let attempt = 0; attempt < 2 && !matches(); attempt++) {
+      this.video.currentTime = seekSec;
+      const deadlineMs = performance.now() + 3000;
+      while (!matches() && performance.now() < deadlineMs) {
+        await this.nextFrame(deadlineMs - performance.now());
+      }
     }
     if (!matches()) {
       throw new Error(

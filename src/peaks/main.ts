@@ -189,8 +189,7 @@ async function navigate(action: () => Promise<void>): Promise<void> {
   }
 }
 
-const stepBy = (frames: number): Promise<void> =>
-  navigate(() => stepper.show(stepper.index + frames));
+const stepBy = (frames: number): Promise<void> => navigate(() => stepper.step(frames));
 
 /** Speed of the S key: a little faster than the default, to move between peaks. */
 const fastRate = 0.5;
