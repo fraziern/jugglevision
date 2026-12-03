@@ -22,6 +22,8 @@ export class FrameStepper {
   private timesSec: number[] = [];
   private offsetSec = 0;
   private waiters: (() => void)[] = [];
+  /** True from `play()` until paused: the Play button's state (stepping plays the video too). */
+  private userPlaying = false;
 
   constructor(parent: HTMLElement) {
     this.video.className = 'labeler-video';
@@ -101,7 +103,7 @@ export class FrameStepper {
    */
   private async settle(): Promise<void> {
     if (this.video.paused) return;
-    this.video.pause();
+    this.pause();
     await this.nextFrame(150);
   }
 
@@ -171,15 +173,17 @@ export class FrameStepper {
   /** Plays from the frame on screen at `rate` (1 = real time). Frames arrive via `onFrame`. */
   play(rate: number): Promise<void> {
     this.video.playbackRate = rate;
+    this.userPlaying = true;
     return this.video.play();
   }
 
   pause(): void {
+    this.userPlaying = false;
     this.video.pause();
   }
 
   get playing(): boolean {
-    return !this.video.paused;
+    return this.userPlaying && !this.video.paused;
   }
 
   private presented(): number | null {
