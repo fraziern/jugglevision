@@ -732,10 +732,10 @@ canvas.addEventListener('pointerup', (e) => {
     videoCanvas.draw();
     return;
   }
-  // Practice or not: a click starts a run, unless one is starting or a timed round is on.
-  if (!click || boxToggle.checked || drillClock.running) return;
-  if (untimedRun)
-    endDrill(); // an untimed run: the click stops it
+  // Practice or not: a click starts a run, unless one is starting.
+  if (!click || boxToggle.checked) return;
+  if (untimedRun || drillClock.running)
+    endDrill(); // a run or a timed round in progress: the click ends it (and shows the card)
   else startScoring();
 });
 canvas.addEventListener('pointercancel', () => {
