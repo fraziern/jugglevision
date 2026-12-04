@@ -125,7 +125,7 @@ export function drawFeedbackTrails(
 function drawPsychedelic(ctx: CanvasRenderingContext2D, t: Track, size: number): void {
   const raw = trailPath(t.trail, wildWindowSec, 0);
   if (raw.length < 2) return;
-  const base = smoothPath(raw, 4);
+  const base = smoothPath(raw, 2); // half the points of the other looks: three layers of quads per ball per frame
   const n = base.length;
   const newest = raw[raw.length - 1]?.tSec ?? 0;
   ctx.globalCompositeOperation = 'lighter';
@@ -136,7 +136,7 @@ function drawPsychedelic(ctx: CanvasRenderingContext2D, t: Track, size: number):
       const b = base[Math.min(n - 1, i + 1)] ?? p;
       const len = Math.hypot(b.xPx - a.xPx, b.yPx - a.yPx) || 1;
       const u = i / (n - 1);
-      const amp = size * 0.55 * u * Math.sin(newest * 9 + i * 0.55 + layer * 2.1);
+      const amp = size * 0.55 * u * Math.sin(newest * 9 + i * 1.1 + layer * 2.1);
       return {
         xPx: p.xPx - ((b.yPx - a.yPx) / len) * amp,
         yPx: p.yPx + ((b.xPx - a.xPx) / len) * amp,
@@ -150,7 +150,7 @@ function drawPsychedelic(ctx: CanvasRenderingContext2D, t: Track, size: number):
       const r1 = right[i + 1];
       if (l0 === undefined || l1 === undefined || r0 === undefined || r1 === undefined) continue;
       const u = i / (n - 1);
-      const hue = (newest * 220 + i * 9 + layer * 120) % 360;
+      const hue = (newest * 220 + i * 18 + layer * 120) % 360;
       ctx.fillStyle = `hsl(${hue.toFixed(0)} 100% 55% / ${(0.3 * u + 0.03).toFixed(3)})`;
       ctx.beginPath();
       ctx.moveTo(l0.xPx, l0.yPx);
@@ -162,7 +162,7 @@ function drawPsychedelic(ctx: CanvasRenderingContext2D, t: Track, size: number):
     }
   }
   // Sparks flung off the path, one every few points.
-  for (let i = 0; i < n; i += 3) {
+  for (let i = 0; i < n; i += 2) {
     const p = base[i];
     if (p === undefined) continue;
     const u = i / (n - 1);

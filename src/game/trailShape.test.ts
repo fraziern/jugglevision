@@ -108,3 +108,53 @@ describe('resampleByDistance', () => {
     expect(resampleByDistance([{ xPx: 0, yPx: 0 }], 0)).toEqual([]);
   });
 });
+
+describe('trailPath edge cases', () => {
+  it('starts at a restart inside the window, even when the newest sample is one', () => {
+    const t = line(30);
+    t[29] = { tSec: 0.29, xPx: 290, yPx: 100, gap: true };
+    expect(trailPath(t, 1, 0)).toEqual([]); // a lone sample is no path
+    const u = line(30);
+    u[20] = { tSec: 0.2, xPx: 200, yPx: 100, gap: true };
+    expect(trailPath(u, 1, 0)[0]?.xPx).toBe(200);
+  });
+
+  it('copes with repeated samples and with a cut that lands on a sample', () => {
+    const t: TrailSample[] = [
+      { tSec: 0, xPx: 0, yPx: 0 },
+      { tSec: 0.01, xPx: 10, yPx: 0 },
+      { tSec: 0.01, xPx: 10, yPx: 0 }, // a repeat
+      { tSec: 0.02, xPx: 20, yPx: 0 },
+    ];
+    const path = trailPath(t, 1, 10); // 10 px back from x = 20 is exactly the sample at 10
+    expect(path.at(-1)?.xPx).toBeCloseTo(10);
+    expect(path.every((p) => Number.isFinite(p.xPx) && Number.isFinite(p.tSec))).toBe(true);
+  });
+});
+
+describe('smoothPath and ribbonEdges on tiny paths', () => {
+  it('smoothPath keeps two points as they are', () => {
+    const two = [
+      { xPx: 0, yPx: 0 },
+      { xPx: 5, yPx: 5 },
+    ];
+    expect(smoothPath(two)).toEqual(two);
+  });
+
+  it('ribbonEdges handles one point and duplicate points without NaN', () => {
+    const one = ribbonEdges([{ xPx: 3, yPx: 4 }], 0, 10);
+    expect(one.left).toHaveLength(1);
+    const dup = ribbonEdges(
+      [
+        { xPx: 1, yPx: 1 },
+        { xPx: 1, yPx: 1 },
+        { xPx: 1, yPx: 1 },
+      ],
+      2,
+      4,
+    );
+    for (const p of [...dup.left, ...dup.right]) {
+      expect(Number.isFinite(p.xPx) && Number.isFinite(p.yPx)).toBe(true);
+    }
+  });
+});
