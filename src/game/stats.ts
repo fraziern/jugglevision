@@ -94,6 +94,8 @@ export interface StatsSummary {
   accuracy: number | null;
   /** Mean score with a miss as 0, or null before the first throw. */
   meanScore: number | null;
+  /** The points so far: the sum of every throw's score (a miss adds 0). */
+  totalScore: number;
   streak: number;
   bestStreak: number;
   left: SideSummary;
@@ -115,6 +117,7 @@ export function summarize(stats: SessionStats): StatsSummary {
     misses: stats.scored - stats.hits,
     accuracy: stats.scored > 0 ? stats.hits / stats.scored : null,
     meanScore: stats.scored > 0 ? stats.scoreSum / stats.scored : null,
+    totalScore: stats.scoreSum,
     streak: stats.streak,
     bestStreak: stats.bestStreak,
     left: summarizeSide(stats.left),

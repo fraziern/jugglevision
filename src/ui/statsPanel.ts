@@ -32,6 +32,7 @@ export function statsRows(summary: StatsSummary, mirrored: boolean): [string, st
       `${String(summary.scored)} (${String(summary.hits)} hit, ${String(summary.misses)} miss)`,
     ],
     ['accuracy', percent(summary.accuracy)],
+    ['total score', String(summary.totalScore)],
     ['mean score', summary.meanScore === null ? '–' : summary.meanScore.toFixed(0)],
     ['streak', `${String(summary.streak)} (best ${String(summary.bestStreak)})`],
     ['left circle', sideText(onScreen('left'))],

@@ -7,130 +7,166 @@
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <header class="toolbar">
-      <h1>Juggle Targets</h1>
-      <label>
-        Source
-        <select id="source-select">
-          <option value="" disabled hidden>—</option>
-          <option value="file">Clip</option>
-          <option value="camera">Camera</option>
-        </select>
-      </label>
-      <label class="file-button">
-        Open clip…
-        <input id="file-input" type="file" accept="video/*" hidden />
-      </label>
-      <button id="play-button" type="button">Play</button>
-      <input id="seek-slider" type="range" min="0" max="0" step="any" value="0" aria-label="Seek" />
-      <span id="time-label" class="mono">0:00.000 / 0:00.000</span>
-      <label>
-        Speed
-        <select id="rate-select"></select>
-      </label>
-      <label><input id="mirror-toggle" type="checkbox" checked /> Mirror</label>
-      <label
-        title="Show the pattern box: drag in empty space to draw it, drag an edge or corner to resize, drag inside to move"
-        ><input id="box-toggle" type="checkbox" /> Pattern box</label
-      >
-      <button id="box-clear-button" type="button">Clear box</button>
-      <label
-        title="Show the two targets (needs a pattern box). Drag either circle to move both; switch the pattern box off to drag"
-        ><input id="targets-toggle" type="checkbox" /> Targets</label
-      >
-      <label
-        title="Easy, Medium or Hard: each keeps the radius you set for it with the Radius slider"
-      >
-        Difficulty
-        <select id="difficulty-select"></select>
-      </label>
-      <label>
-        Radius
-        <input
-          id="radius-slider"
-          type="range"
-          min="2"
-          max="25"
-          step="0.5"
-          value="10"
-          title="Target radius, in percent of the pattern box width"
-        />
-      </label>
-      <button id="targets-reset-button" type="button">Reset targets</button>
-      <label
-        title="Practice: throws are not scored; each apex leaves a dot that fades, to see where your throws peak"
-        ><input id="practice-toggle" type="checkbox" /> Practice</label
-      >
-      <label>
-        Trail
-        <input
-          id="fade-slider"
-          type="range"
-          min="5"
-          max="120"
-          step="5"
-          value="30"
-          title="How long a practice dot stays, in seconds"
-        />
-        <span id="fade-label" class="mono">30 s</span>
-      </label>
-      <button
-        id="suggest-button"
-        type="button"
-        title="Put the targets at the middle of your practice apexes (needs a pattern box and a few throws)"
-      >
-        Suggest targets
-      </button>
-      <button
-        id="start-button"
-        type="button"
-        title="Count down 5 s to get back in position, then stop practice and start scoring"
-      >
-        Start
-      </button>
-      <span id="practice-status" class="mono"></span>
-      <label title="A tone for each hit, higher for a better score"
-        ><input id="sound-toggle" type="checkbox" checked /> Sound</label
-      >
-      <label>
-        Detector
-        <select id="model-select">
-          <option value="off">Off</option>
-        </select>
-      </label>
-      <label>
-        Backend
-        <select id="backend-select">
-          <option value="webgpu" selected>WebGPU</option>
-          <option value="wasm">WASM</option>
-        </select>
-      </label>
-      <label>
-        Classes
-        <select id="class-select">
-          <option value="balls" selected>Balls</option>
-          <option value="all">All (debug)</option>
-        </select>
-      </label>
-      <button
-        id="save-log-button"
-        type="button"
-        title="Download what the tracker saw and decided, as a JSON file"
-      >
-        Save track log
-      </button>
-    </header>
     <main id="stage" class="stage">
       <canvas id="video-canvas" hidden></canvas>
       <pre id="hud" class="hud mono" hidden></pre>
-      <div id="stats-panel" class="stats-panel" hidden>
-        <pre id="stats-text" class="mono"></pre>
-        <button id="stats-reset" type="button">Reset stats</button>
+      <div id="stats-panel" class="scoreboard" hidden>
+        <div id="score-value" class="score-value">0</div>
+        <div id="score-sub" class="score-sub mono"></div>
       </div>
-      <p id="stage-message" class="stage-message">
-        Open a juggling clip or drop a video file here.
-      </p>
+      <div id="timer" class="timer mono" hidden></div>
+      <div id="stage-message" class="stage-message">
+        <p id="stage-message-text">Open a juggling clip or drop a video file here.</p>
+        <p class="stage-hint">Move the mouse for settings.</p>
+      </div>
+      <p id="toast" class="toast" role="status" aria-live="polite" hidden></p>
     </main>
+
+    <aside id="settings" class="drawer" aria-label="Settings">
+      <section class="group">
+        <h2>Source</h2>
+        <label class="row">
+          <span>Input</span>
+          <select id="source-select">
+            <option value="" disabled hidden>—</option>
+            <option value="file">Clip</option>
+            <option value="camera">Camera</option>
+          </select>
+        </label>
+        <label class="button file-button">
+          Open clip…
+          <input id="file-input" type="file" accept="video/*" hidden />
+        </label>
+      </section>
+
+      <section class="group">
+        <h2>Display</h2>
+        <label class="switch"
+          ><input id="mirror-toggle" type="checkbox" checked /><span>Mirror</span></label
+        >
+        <label class="switch" title="A tone for each hit, higher for a better score"
+          ><input id="sound-toggle" type="checkbox" checked /><span>Sound</span></label
+        >
+        <label class="switch" title="Frame rate, timings and tracks (key: H)"
+          ><input id="hud-toggle" type="checkbox" /><span>Tracker HUD</span></label
+        >
+      </section>
+
+      <section class="group">
+        <h2>Targets</h2>
+        <label
+          class="switch"
+          title="Show the pattern box: drag in empty space to draw it, drag an edge or corner to resize, drag inside to move"
+          ><input id="box-toggle" type="checkbox" /><span>Pattern box</span></label
+        >
+        <label
+          class="switch"
+          title="Show the two targets (needs a pattern box). Drag either circle to move both; switch the pattern box off to drag"
+          ><input id="targets-toggle" type="checkbox" /><span>Targets</span></label
+        >
+        <label
+          class="row"
+          title="Easy, Medium or Hard: each keeps the radius you set for it with the Radius slider"
+        >
+          <span>Difficulty</span>
+          <select id="difficulty-select"></select>
+        </label>
+        <label class="row stack" title="Target radius, in percent of the pattern box width">
+          <span>Radius</span>
+          <input
+            id="radius-slider"
+            type="range"
+            min="2"
+            max="25"
+            step="0.5"
+            value="10"
+            aria-label="Target radius"
+          />
+        </label>
+        <div class="buttons">
+          <button id="box-clear-button" type="button">Clear box</button>
+          <button id="targets-reset-button" type="button">Reset targets</button>
+        </div>
+      </section>
+
+      <section class="group">
+        <h2>Practice</h2>
+        <label
+          class="switch"
+          title="Practice: throws are not scored; each apex leaves a dot that fades, to see where your throws peak"
+          ><input id="practice-toggle" type="checkbox" /><span>Practice</span></label
+        >
+        <label class="row stack" title="How long a practice dot stays, in seconds">
+          <span>Trail <span id="fade-label" class="mono muted">30 s</span></span>
+          <input id="fade-slider" type="range" min="5" max="120" step="5" value="30" />
+        </label>
+        <div class="buttons">
+          <button
+            id="suggest-button"
+            type="button"
+            title="Put the targets at the middle of your practice apexes (needs a pattern box and a few throws)"
+          >
+            Suggest targets
+          </button>
+          <button
+            id="start-button"
+            type="button"
+            class="primary"
+            title="Count down 5 s to get back in position, then stop practice and start scoring"
+          >
+            Start
+          </button>
+        </div>
+        <p id="practice-status" class="status muted"></p>
+      </section>
+
+      <section class="group">
+        <h2>Detection</h2>
+        <label class="row">
+          <span>Detector</span>
+          <select id="model-select">
+            <option value="off">Off</option>
+          </select>
+        </label>
+        <label class="row">
+          <span>Backend</span>
+          <select id="backend-select">
+            <option value="webgpu" selected>WebGPU</option>
+            <option value="wasm">WASM</option>
+          </select>
+        </label>
+        <label class="row">
+          <span>Classes</span>
+          <select id="class-select">
+            <option value="balls" selected>Balls</option>
+            <option value="all">All (debug)</option>
+          </select>
+        </label>
+        <button
+          id="save-log-button"
+          type="button"
+          title="Download what the tracker saw and decided, as a JSON file"
+        >
+          Save track log
+        </button>
+      </section>
+
+      <section class="group">
+        <h2>Session</h2>
+        <pre id="stats-text" class="mono stats-text"></pre>
+        <button id="stats-reset" type="button">Reset stats</button>
+      </section>
+    </aside>
+
+    <footer id="transport" class="transport" aria-label="Playback">
+      <button id="play-button" type="button">Play</button>
+      <input id="seek-slider" type="range" min="0" max="0" step="any" value="0" aria-label="Seek" />
+      <span id="time-label" class="mono">0:00.000 / 0:00.000</span>
+      <label class="inline">
+        <span class="muted">Speed</span>
+        <select id="rate-select"></select>
+      </label>
+    </footer>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

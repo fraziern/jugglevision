@@ -11,6 +11,7 @@ const full: Settings = {
   target: { xFrac: 0.6, yFrac: 0.1 },
   difficulty: 'hard',
   presetRadii: { easy: 0.2, medium: 0.12, hard: 0.05 },
+  hudVisible: true,
   trailFadeSec: 45,
 };
 

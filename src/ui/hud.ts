@@ -5,6 +5,7 @@
 export class Hud {
   private readonly values = new Map<string, string>();
   private dirty = false;
+  private visible = true;
   private readonly timerId: number;
 
   constructor(
@@ -32,6 +33,12 @@ export class Hud {
     return this.values.has(label);
   }
 
+  /** Shows or hides the whole panel (the tracker HUD switch); the numbers keep updating. */
+  setVisible(visible: boolean): void {
+    this.visible = visible;
+    this.el.hidden = !visible || this.values.size === 0;
+  }
+
   clear(): void {
     this.values.clear();
     this.dirty = true;
@@ -49,6 +56,6 @@ export class Hud {
     this.el.textContent = [...this.values]
       .map(([label, value]) => `${label.padEnd(width)}  ${value}`)
       .join('\n');
-    this.el.hidden = this.values.size === 0;
+    this.el.hidden = !this.visible || this.values.size === 0;
   }
 }

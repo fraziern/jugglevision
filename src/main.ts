@@ -34,6 +34,8 @@ import {
   presetLabels,
   type PresetId,
 } from './game/presets';
+import { ChromeReveal } from './ui/chromeReveal';
+import { Toast } from './ui/toast';
 import { drawApexMarks, drawCountdown } from './ui/practiceOverlay';
 import { AudioFeedback } from './ui/audioFeedback';
 import { drawFeedback } from './ui/feedbackOverlay';
@@ -60,12 +62,15 @@ function byId<T extends HTMLElement>(id: string, type: new () => T): T {
 }
 
 const stage = byId('stage', HTMLElement);
-const stageMessage = byId('stage-message', HTMLParagraphElement);
+const stageMessage = byId('stage-message', HTMLElement);
+const stageMessageText = byId('stage-message-text', HTMLParagraphElement);
+const transport = byId('transport', HTMLElement);
+transport.hidden = true; // only a clip has a playback bar
 const canvas = byId('video-canvas', HTMLCanvasElement);
 const fileInput = byId('file-input', HTMLInputElement);
 const sourceSelect = byId('source-select', HTMLSelectElement);
 const mirrorToggle = byId('mirror-toggle', HTMLInputElement);
-const idleMessage = stageMessage.textContent.trim();
+const idleMessage = stageMessageText.textContent.trim();
 /** The setup saved by the last session (SPEC 5.1). */
 const saved = loadSettings();
 mirrorToggle.checked = saved.mirror;
@@ -140,11 +145,27 @@ const peakCounts = { hit: 0, miss: 0, low: 0, off: 0 };
 let stats = emptyStats();
 const statsPanel = byId('stats-panel', HTMLElement);
 const statsText = byId('stats-text', HTMLPreElement);
+const scoreValue = byId('score-value', HTMLElement);
+const scoreSub = byId('score-sub', HTMLElement);
+let shownScore = 0;
 
 /** Writes the panel: shown while the targets are, with the sides as they are drawn. */
 function renderStats(): void {
   statsPanel.hidden = !targetsToggle.checked;
-  statsText.textContent = formatRows(statsRows(summarize(stats), videoCanvas.mirrored));
+  const summary = summarize(stats);
+  statsText.textContent = formatRows(statsRows(summary, videoCanvas.mirrored));
+  // The big score in the corner (SPEC 6.2): points, then hits of throws and the streak.
+  scoreValue.textContent = String(summary.totalScore);
+  scoreSub.textContent =
+    summary.scored === 0
+      ? ''
+      : `${String(summary.hits)}/${String(summary.scored)} hit · streak ${String(summary.streak)}`;
+  if (summary.totalScore > shownScore) {
+    scoreValue.classList.remove('pop');
+    scoreValue.getBoundingClientRect(); // a layout read, so the animation restarts
+    scoreValue.classList.add('pop');
+  }
+  shownScore = summary.totalScore;
 }
 function resetStats(): void {
   stats = emptyStats();
@@ -172,6 +193,27 @@ const roiWorkerMs = new Ema(0.1);
 /** Time spent in `tracker.ingest` since the last frame, added to that frame's tracker ms. */
 let ingestMs = 0;
 const hud = new Hud(byId('hud', HTMLPreElement));
+const toast = new Toast(byId('toast', HTMLElement));
+// The tracker HUD is off until switched on (SPEC 6.2): the switch, or the H key.
+const hudToggle = byId('hud-toggle', HTMLInputElement);
+hudToggle.checked = saved.hudVisible;
+hud.setVisible(hudToggle.checked);
+hudToggle.addEventListener('change', () => {
+  hud.setVisible(hudToggle.checked);
+  persistSoon();
+});
+window.addEventListener('keydown', (e) => {
+  if (e.key.toLowerCase() !== 'h' || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target instanceof HTMLInputElement && e.target.type === 'text') return;
+  hudToggle.checked = !hudToggle.checked;
+  hud.setVisible(hudToggle.checked);
+  persistSoon();
+});
+new ChromeReveal({
+  stage: byId('stage', HTMLElement),
+  drawer: byId('settings', HTMLElement),
+  transport,
+}).start();
 const detection = new DetectionController(
   {
     modelSelect: byId('model-select', HTMLSelectElement),
@@ -281,6 +323,7 @@ function currentSettings(): Settings {
   return {
     version: settingsVersion,
     mirror: mirrorToggle.checked,
+    hudVisible: hudToggle.checked,
     source: lastSourceKind,
     boxVisible: boxToggle.checked,
     targetsVisible: targetsToggle.checked,
@@ -364,7 +407,7 @@ videoCanvas.addOverlay((ctx, view) => {
 const practiceToggle = byId('practice-toggle', HTMLInputElement);
 const fadeSlider = byId('fade-slider', HTMLInputElement);
 const fadeLabel = byId('fade-label', HTMLSpanElement);
-const practiceStatus = byId('practice-status', HTMLSpanElement);
+const practiceStatus = byId('practice-status', HTMLParagraphElement);
 const startButton = byId('start-button', HTMLButtonElement);
 const practiceMarks = new ApexMarks();
 const countdown = new Countdown();
@@ -385,6 +428,11 @@ videoCanvas.addOverlay((ctx, view) => {
   }
   if (countdown.running && countdownLeft > 0) drawCountdown(ctx, view, countdownLeft);
 });
+/** A practice message: in the drawer, and as a toast since the drawer is gone by the time it is read. */
+function say(text: string): void {
+  practiceStatus.textContent = text;
+  toast.show(text);
+}
 function stopCountdown(): void {
   countdown.cancel();
   countdownLeft = 0;
@@ -405,10 +453,11 @@ byId('suggest-button', HTMLButtonElement).addEventListener('click', () => {
   const marks = practiceMarks.active(lastFrameSec, trailFadeSec);
   const setup = box === null ? null : suggestSetup(box, marks);
   if (setup === null) {
-    practiceStatus.textContent =
+    say(
       box === null
         ? 'Draw a pattern box first'
-        : `Need ${String(minMarksForSuggestion)}+ practice throws (${String(marks.length)} so far)`;
+        : `Need ${String(minMarksForSuggestion)}+ practice throws (${String(marks.length)} so far)`,
+    );
     return;
   }
   // The targets mirror about the box's center line, so it has to be the middle of the throws.
@@ -417,13 +466,15 @@ byId('suggest-button', HTMLButtonElement).addEventListener('click', () => {
   targetsToggle.checked = true;
   updateEditing();
   renderStats(); // the stats panel shows only while the targets do
-  practiceStatus.textContent = `Targets set from ${String(marks.length)} throws${setup.boxMoved ? ', box centered on them' : ''}`;
+  say(
+    `Targets set from ${String(marks.length)} throws${setup.boxMoved ? ', box centered on them' : ''}`,
+  );
   persistSoon();
   videoCanvas.draw();
 });
 startButton.addEventListener('click', () => {
   if (patternBox.box === null) {
-    practiceStatus.textContent = 'Draw a pattern box first';
+    say('Draw a pattern box first');
     return;
   }
   audio.unlock();
@@ -444,7 +495,7 @@ startButton.addEventListener('click', () => {
       practiceMarks.clear();
       resetStats();
       resetPeakCounts();
-      practiceStatus.textContent = 'Scoring';
+      say('Scoring');
       audio.playTick(true);
     } else {
       countdownLeft = state.secondsLeft;
@@ -729,7 +780,7 @@ function listenToVideo(video: HTMLVideoElement): void {
 }
 
 function showMessage(text: string, isError: boolean): void {
-  stageMessage.textContent = text;
+  stageMessageText.textContent = text;
   stageMessage.classList.toggle('error', isError);
   stageMessage.hidden = false;
   canvas.hidden = true;
@@ -737,6 +788,7 @@ function showMessage(text: string, isError: boolean): void {
 
 /** Stops the pipeline and the current source, and clears the stats and HUD. */
 function deactivate(): void {
+  transport.hidden = true;
   scheduler.stop();
   videoCanvas.detach();
   controls.detach();
@@ -784,6 +836,7 @@ async function activate(source: FrameSource, start: () => Promise<VideoInfo>): P
     // A paused clip presents no new frame, so fill the HUD now rather than on the next play.
     if (source.video.paused) updateHud(source.video.currentTime, null);
     stageMessage.hidden = true;
+    transport.hidden = source.kind !== 'file'; // a camera has nothing to play or seek
     canvas.hidden = false;
     canvas.title = `${info.name} — ${String(info.widthPx)}×${String(info.heightPx)}`;
   } catch (err) {

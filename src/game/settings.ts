@@ -42,6 +42,8 @@ export interface Settings {
   difficulty: PresetId;
   /** Each preset's radius, in box widths: set with the slider, remembered. */
   presetRadii: PresetRadii;
+  /** The tracker HUD is shown (SPEC 6.2). */
+  hudVisible: boolean;
   /** How long a practice dot stays, in seconds (SPEC 5.2). */
   trailFadeSec: number;
 }
@@ -56,6 +58,7 @@ export const defaultSettings: Settings = {
   target: null,
   difficulty: defaultPreset,
   presetRadii: defaultPresetRadii,
+  hudVisible: false,
   trailFadeSec: defaultFadeSec,
 };
 
@@ -114,6 +117,7 @@ export function parseSettings(text: string | null): Settings {
           ? { medium: clampPresetRadius(raw.radiusFrac, defaultPresetRadii.medium) }
           : null),
     ),
+    hudVisible: raw.hudVisible === true,
     trailFadeSec: finite(raw.trailFadeSec) ? clampFadeSec(raw.trailFadeSec) : defaultFadeSec,
   };
 }

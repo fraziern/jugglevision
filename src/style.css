@@ -1,68 +1,83 @@
+/*
+ * Juggle Targets. A dark UI only: the picture is the subject, and the controls stay out of its
+ * way (SPEC M6). While juggling, only the video, the targets and their feedback, the score and
+ * the drill timer are on screen; the settings drawer and the playback bar slide in on mouse move.
+ * System fonts only: nothing is downloaded.
+ */
 :root {
   color-scheme: dark;
-  font-family: system-ui, sans-serif;
-  background: #111;
-  color: #eee;
-  --toolbar-height: 52px;
+
+  /* Color */
+  --bg: #07090c;
+  --surface: rgb(16 19 24 / 82%);
+  --surface-solid: #12151a;
+  --raised: rgb(255 255 255 / 6%);
+  --raised-hover: rgb(255 255 255 / 11%);
+  --line: rgb(255 255 255 / 10%);
+  --text: #e9edf2;
+  --muted: #8d97a5;
+  --accent: #ffcf5a;
+  --accent-ink: #1c1500;
+  --danger: #ff8a8a;
+  --focus: #7cc4ff;
+
+  /* Type */
+  --font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --text-s: 0.8125rem;
+  --text-m: 0.9375rem;
+
+  /* Shape and motion */
+  --radius: 10px;
+  --radius-s: 7px;
+  --gap: 12px;
+  --drawer-width: 22rem;
+  --slide: 220ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  --shadow: 0 10px 40px rgb(0 0 0 / 45%);
+
+  font-family: var(--font);
+  font-size: var(--text-m);
+  background: var(--bg);
+  color: var(--text);
 }
 
 * {
   box-sizing: border-box;
 }
 
+html,
+body {
+  height: 100%;
+}
+
 body {
   margin: 0;
-  height: 100vh;
-  display: flex;
-  flex-direction: column;
-}
-
-h1 {
-  font-size: 1rem;
-  margin: 0 8px 0 0;
-}
-
-.toolbar {
-  min-height: var(--toolbar-height);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 16px;
-  background: #1b1b1b;
-  border-bottom: 1px solid #333;
-}
-
-.file-button {
-  padding: 4px 10px;
-  border: 1px solid #555;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-#seek-slider {
-  flex: 1;
-  min-width: 160px;
+  overflow: hidden;
+  background: var(--bg);
 }
 
 .mono {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
-.stage {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 8px;
+.muted {
+  color: var(--muted);
 }
 
-.stage.drag-over {
-  outline: 2px dashed #6af;
-  outline-offset: -8px;
+/* Stage ---------------------------------------------------------------------------------- */
+
+.stage {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #000;
+}
+
+/* Nothing but the picture while the mouse is still. */
+.stage.idle {
+  cursor: none;
 }
 
 #video-canvas {
@@ -72,38 +87,401 @@ h1 {
   background: #000;
 }
 
-.stage-message {
-  color: #aaa;
+.stage.drag-over {
+  outline: 2px dashed var(--accent);
+  outline-offset: -14px;
 }
 
-.stage-message.error {
-  color: #f77;
+.stage-message {
+  max-width: 28rem;
+  padding: 0 24px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.stage-message p {
+  margin: 0;
+}
+
+.stage-message #stage-message-text {
+  font-size: 1.25rem;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.stage-message.error #stage-message-text {
+  color: var(--danger);
+}
+
+.stage-hint {
+  margin-top: 10px !important;
+  font-size: var(--text-s);
 }
 
 .hud {
   position: absolute;
-  top: 16px;
   left: 16px;
+  bottom: 16px;
+  max-width: calc(100% - 32px);
   margin: 0;
-  padding: 6px 8px;
+  padding: 8px 10px;
   font-size: 12px;
   line-height: 1.4;
-  background: rgb(0 0 0 / 60%);
-  border-radius: 4px;
+  max-height: calc(100% - 32px);
+  overflow: hidden;
+  white-space: pre-wrap;
+  background: rgb(0 0 0 / 62%);
+  border-radius: var(--radius-s);
   pointer-events: none;
 }
 
-.stats-panel {
+/* The score, large, in the corner. */
+.scoreboard {
   position: absolute;
-  top: 16px;
-  right: 16px;
-  padding: 6px 8px;
-  font-size: 12px;
-  line-height: 1.4;
-  background: rgb(0 0 0 / 60%);
-  border-radius: 4px;
+  top: 18px;
+  right: 24px;
+  text-align: right;
+  pointer-events: none;
+  text-shadow: 0 2px 18px rgb(0 0 0 / 70%);
 }
 
-.stats-panel pre {
-  margin: 0 0 6px;
+.score-value {
+  font-size: clamp(3.5rem, 11vh, 8rem);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.score-value.pop {
+  animation: pop 180ms ease-out;
+}
+
+.score-sub {
+  margin-top: 6px;
+  font-size: clamp(0.8rem, 2.2vh, 1.1rem);
+  color: rgb(255 255 255 / 72%);
+}
+
+/* Reserved for the drill countdown (SPEC 5.4). */
+.timer {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: clamp(2.5rem, 8vh, 5.5rem);
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+  text-shadow: 0 2px 18px rgb(0 0 0 / 70%);
+}
+
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  max-width: min(32rem, calc(100% - 32px));
+  margin: 0;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--surface-solid);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  font-size: var(--text-m);
+  text-align: center;
+  pointer-events: none;
+  animation: toast-in 160ms ease-out;
+}
+
+/* Settings drawer ------------------------------------------------------------------------ */
+
+.drawer {
+  position: fixed;
+  z-index: 10;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: min(var(--drawer-width), 92vw);
+  padding: 8px 0 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--surface);
+  backdrop-filter: blur(18px) saturate(1.2);
+  border-right: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  transform: translateX(-102%);
+  transition: transform var(--slide);
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+.drawer.shown {
+  transform: none;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 20px;
+}
+
+.group + .group {
+  border-top: 1px solid var(--line);
+}
+
+.group h2 {
+  margin: 0;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+}
+
+.row.stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.row.stack > span {
+  display: flex;
+  justify-content: space-between;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.status {
+  min-height: 1.3em;
+  margin: 0;
+  font-size: var(--text-s);
+}
+
+.stats-text {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  color: rgb(255 255 255 / 78%);
+}
+
+/* Controls ------------------------------------------------------------------------------- */
+
+button,
+.button,
+select {
+  font: inherit;
+  color: var(--text);
+}
+
+button,
+.button {
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--raised);
+  cursor: pointer;
+  text-align: center;
+  transition: background 120ms;
+}
+
+button:hover,
+.button:hover {
+  background: var(--raised-hover);
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+button.primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+button.primary:hover {
+  background: #ffd978;
+}
+
+select {
+  max-width: 11rem;
+  padding: 6px 28px 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--raised)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238d97a5' stroke-width='1.5'/%3E%3C/svg%3E")
+    no-repeat right 10px center;
+  appearance: none;
+  cursor: pointer;
+}
+
+select option {
+  background: var(--surface-solid);
+  color: var(--text);
+}
+
+/* A toggle switch from a checkbox. */
+.switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-direction: row-reverse;
+  gap: var(--gap);
+  cursor: pointer;
+}
+
+.switch input {
+  appearance: none;
+  flex: none;
+  width: 38px;
+  height: 22px;
+  margin: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 16%);
+  position: relative;
+  cursor: pointer;
+  transition: background 140ms;
+}
+
+.switch input::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 140ms;
+}
+
+.switch input:checked {
+  background: var(--accent);
+}
+
+.switch input:checked::after {
+  transform: translateX(16px);
+  background: var(--accent-ink);
+}
+
+input[type='range'] {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Playback bar (clips only) -------------------------------------------------------------- */
+
+.transport {
+  position: fixed;
+  z-index: 9;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 24px;
+  background: var(--surface);
+  backdrop-filter: blur(18px) saturate(1.2);
+  border-top: 1px solid var(--line);
+  transform: translateY(102%);
+  transition: transform var(--slide);
+}
+
+.transport.shown {
+  transform: none;
+}
+
+.transport[hidden] {
+  display: none;
+}
+
+.transport #seek-slider {
+  flex: 1;
+  min-width: 80px;
+}
+
+.inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The drawer covers the left edge: the bar starts after it while both are up. */
+body.drawer-shown .transport {
+  left: min(var(--drawer-width), 92vw);
+}
+
+/* Motion --------------------------------------------------------------------------------- */
+
+@keyframes pop {
+  from {
+    transform: scale(1.12);
+  }
+
+  to {
+    transform: none;
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drawer,
+  .transport,
+  .switch input,
+  .switch input::after,
+  button,
+  .button {
+    transition: none;
+  }
+
+  .score-value.pop,
+  .toast {
+    animation: none;
+  }
+}
+
+/* Narrow windows ------------------------------------------------------------------------- */
+
+@media (max-width: 640px) {
+  .transport {
+    flex-wrap: wrap;
+    padding: 10px 14px;
+  }
+
+  body.drawer-shown .transport {
+    left: 0;
+  }
+
+  .scoreboard {
+    right: 14px;
+  }
 }
