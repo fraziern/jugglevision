@@ -10,21 +10,29 @@ export function drawTargets(
   view: OverlayView,
   pair: TargetPair,
   draggable: boolean,
+  ringAlpha = 1,
 ): void {
   const lineWidth = Math.max(2, view.heightPx / 240);
   ctx.lineWidth = lineWidth;
   ctx.setLineDash([]);
+  const alpha = Math.min(1, Math.max(0, ringAlpha));
+  // The circle fades out during a timed round while the center dot grows, so the target stays marked.
+  const dotRadiusPx = lineWidth * (1.5 + 1.5 * (1 - alpha));
   for (const c of [pair.left, pair.right]) {
-    ctx.fillStyle = 'rgb(255 190 60 / 18%)';
-    ctx.strokeStyle = '#ffbe3c';
-    ctx.beginPath();
-    ctx.arc(c.xPx, c.yPx, c.radiusPx, 0, 2 * Math.PI);
-    ctx.fill();
-    ctx.stroke();
+    if (alpha > 0) {
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = 'rgb(255 190 60 / 18%)';
+      ctx.strokeStyle = '#ffbe3c';
+      ctx.beginPath();
+      ctx.arc(c.xPx, c.yPx, c.radiusPx, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
     if (draggable) {
       ctx.fillStyle = '#ffbe3c';
       ctx.beginPath();
-      ctx.arc(c.xPx, c.yPx, lineWidth * 1.5, 0, 2 * Math.PI);
+      ctx.arc(c.xPx, c.yPx, dotRadiusPx, 0, 2 * Math.PI);
       ctx.fill();
     }
   }

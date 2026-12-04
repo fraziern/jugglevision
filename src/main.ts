@@ -450,9 +450,29 @@ videoCanvas.addOverlay((ctx, view) => {
   targets.setFrame(view.widthPx, view.heightPx);
   const pair = targets.circles;
   if (targetsToggle.checked && pair !== null) {
-    drawTargets(ctx, view, pair, !boxToggle.checked);
+    drawTargets(ctx, view, pair, !boxToggle.checked, ringAlphaNow());
   }
 });
+// The circles fade out while a timed round runs (the center dots stay), and back in after it.
+const ringFadeMs = 800;
+let ringFrom = 1;
+let ringTo = 1;
+let ringStartMs = 0;
+function ringAlphaNow(): number {
+  const k = Math.min(1, (performance.now() - ringStartMs) / ringFadeMs);
+  if (k < 1)
+    requestAnimationFrame(() => {
+      videoCanvas.draw();
+    }); // a paused frame has no loop to redraw
+  return ringFrom + (ringTo - ringFrom) * k;
+}
+function fadeRingsTo(alpha: number): void {
+  if (alpha === ringTo) return;
+  ringFrom = ringAlphaNow();
+  ringTo = alpha;
+  ringStartMs = performance.now();
+  videoCanvas.draw();
+}
 // Practice mode (SPEC 5.2): apex dots that fade, and the countdown to scoring.
 const practiceToggle = byId('practice-toggle', HTMLInputElement);
 const fadeSlider = byId('fade-slider', HTMLInputElement);
@@ -522,6 +542,7 @@ function cancelDrill(): void {
   timerEl.hidden = true;
   timerEl.classList.remove('low');
   drillSummaryEl.hidden = true;
+  fadeRingsTo(1);
 }
 /** The clock hit zero: a final tone now, and the card once the last throws have been scored. */
 function endDrill(): void {
@@ -557,6 +578,7 @@ function beginDrill(): void {
     return;
   }
   drillClock.start(performance.now(), seconds);
+  fadeRingsTo(0);
   drillLastStepMs = performance.now();
   const step = (): void => {
     const nowMs = performance.now();
