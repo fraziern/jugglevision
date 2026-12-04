@@ -8,12 +8,15 @@ import {
 } from '../game/feedback';
 import type { OverlayView } from './videoCanvas';
 
+/** The hit flash's fill opacity while the target circles are faded out. */
+const roundFillAlpha = 0.14;
+
 /**
  * Draws the feedback for scored peaks: a hit flashes its target and floats the score up from it; a
  * miss leaves a fading marker where the peak really was. A VideoCanvas overlay in unmirrored video
  * pixels; the score undoes the mirror so it stays readable. `ringAlpha` is how visible the target
- * circles are: the circle flash scales with it, and as they fade out (a timed round) a hit instead
- * pops the target's center dot.
+ * circles are: the flash's outline and strength scale with it, and as they fade out (a timed round) a
+ * hit leaves only a faint green fill plus a pop of the target's center dot.
  */
 export function drawFeedback(
   ctx: CanvasRenderingContext2D,
@@ -29,16 +32,20 @@ export function drawFeedback(
   ctx.textBaseline = 'middle';
   for (const { entry, ageSec } of active) {
     if (entry.hit) {
-      const flash = fadeAlpha(ageSec, flashSec) * ringAlpha;
+      const flash = fadeAlpha(ageSec, flashSec);
       if (flash > 0) {
-        ctx.globalAlpha = flash * 0.55;
+        // With the circles shown the flash is a strong fill and a white outline; with them faded
+        // out (a round) it is only an almost transparent green fill.
+        ctx.globalAlpha = flash * (0.55 * ringAlpha + roundFillAlpha * (1 - ringAlpha));
         ctx.fillStyle = '#6f6';
         ctx.beginPath();
         ctx.arc(entry.targetXPx, entry.targetYPx, entry.radiusPx, 0, 2 * Math.PI);
         ctx.fill();
-        ctx.globalAlpha = flash;
-        ctx.strokeStyle = '#fff';
-        ctx.stroke();
+        if (ringAlpha > 0) {
+          ctx.globalAlpha = flash * ringAlpha;
+          ctx.strokeStyle = '#fff';
+          ctx.stroke();
+        }
       }
       const bump = pulseBump(ageSec) * (1 - ringAlpha);
       if (bump > 0) {
