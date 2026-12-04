@@ -17,7 +17,14 @@ import type { HitResult, Side } from './hits';
 export interface SideCounts {
   scored: number;
   hits: number;
+  /** Points from this side's throws (a miss adds 0). */
+  score: number;
 }
+
+/** What the big score counts (SPEC 6.4): the points, or 1 per hit. */
+export type ScoreMode = 'points' | 'hits';
+export const scoreModes: readonly ScoreMode[] = ['points', 'hits'];
+export const isScoreMode = (v: unknown): v is ScoreMode => v === 'points' || v === 'hits';
 
 /** Welford's running mean and sum of squared deviations. */
 export interface Running {
@@ -46,14 +53,18 @@ export function emptyStats(): SessionStats {
     scoreSum: 0,
     streak: 0,
     bestStreak: 0,
-    left: { scored: 0, hits: 0 },
-    right: { scored: 0, hits: 0 },
+    left: { scored: 0, hits: 0, score: 0 },
+    right: { scored: 0, hits: 0, score: 0 },
     dyPx: { n: 0, mean: 0, m2: 0 },
   };
 }
 
-function addSide(counts: SideCounts, hit: boolean): SideCounts {
-  return { scored: counts.scored + 1, hits: counts.hits + (hit ? 1 : 0) };
+function addSide(counts: SideCounts, hit: boolean, score: number): SideCounts {
+  return {
+    scored: counts.scored + 1,
+    hits: counts.hits + (hit ? 1 : 0),
+    score: counts.score + score,
+  };
 }
 
 function addSample(run: Running, x: number): Running {
@@ -73,8 +84,8 @@ export function addResult(stats: SessionStats, result: HitResult): SessionStats 
     scoreSum: stats.scoreSum + result.score,
     streak,
     bestStreak: Math.max(stats.bestStreak, streak),
-    left: side === 'left' ? addSide(stats.left, result.hit) : stats.left,
-    right: side === 'right' ? addSide(stats.right, result.hit) : stats.right,
+    left: side === 'left' ? addSide(stats.left, result.hit, result.score) : stats.left,
+    right: side === 'right' ? addSide(stats.right, result.hit, result.score) : stats.right,
     dyPx: Number.isFinite(result.dyPx) ? addSample(stats.dyPx, result.dyPx) : stats.dyPx,
   };
 }
@@ -82,6 +93,7 @@ export function addResult(stats: SessionStats, result: HitResult): SessionStats 
 export interface SideSummary {
   scored: number;
   hits: number;
+  score: number;
   /** hits / scored, or null before the first throw on this side. */
   accuracy: number | null;
 }

@@ -157,6 +157,13 @@ body {
   animation: pop 180ms ease-out;
 }
 
+.score-breakout {
+  margin-top: 8px;
+  font-size: clamp(1rem, 3.2vh, 1.6rem);
+  font-weight: 600;
+  color: var(--accent);
+}
+
 .score-sub {
   margin-top: 6px;
   font-size: clamp(0.8rem, 2.2vh, 1.1rem);

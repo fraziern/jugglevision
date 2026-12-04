@@ -12,6 +12,7 @@
       <pre id="hud" class="hud mono" hidden></pre>
       <div id="stats-panel" class="scoreboard" hidden>
         <div id="score-value" class="score-value">0</div>
+        <div id="score-breakout" class="score-breakout mono"></div>
         <div id="score-sub" class="score-sub mono"></div>
       </div>
       <div id="practice-label" class="practice-label" hidden>Practice Mode</div>
@@ -45,6 +46,16 @@
         <label class="switch"
           ><input id="mirror-toggle" type="checkbox" checked /><span>Mirror</span></label
         >
+        <label
+          class="row"
+          title="What the big score counts: the points of each throw, or 1 for each hit"
+        >
+          <span>Score</span>
+          <select id="score-mode-select">
+            <option value="points">Points</option>
+            <option value="hits">Hits only</option>
+          </select>
+        </label>
         <label class="switch" title="A tone for each hit, higher for a better score"
           ><input id="sound-toggle" type="checkbox" checked /><span>Sound</span></label
         >

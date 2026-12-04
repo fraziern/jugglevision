@@ -315,6 +315,9 @@ Goal: while juggling the screen shows only the video, the targets and their feed
 - **6.3 Visual polish.** A token system (colors, radii, spacing, type scale), styled switches, sliders, menus and buttons with visible focus states, a glass-like drawer, a designed empty state (open a clip or use the camera) and drop target, motion that respects `prefers-reduced-motion`, and a layout that works from a phone-width window up.
   *Done when:* checked by eye at 1280×720 and a narrow window, with and without a clip, with the drawer shown and hidden.
 
+- **6.4 Score modes and breakout (*requested 2026-12-04*).** A Score menu in the drawer’s Display group switches the big score between **Points** (the default: the sum of throw scores) and **Hits only** (1 per throw whose apex is inside a target). Below it a breakout shows the score for the left and right targets as drawn on screen (it swaps with Mirror), then hits/throws and the streak. The mode is saved with the setup.
+  *Built (2026-12-04):* `ScoreMode` and per-side `score` in `game/stats.ts`, `scoreboardText` in `ui/statsPanel.ts`, `scoreMode` in settings, the menu, `#score-breakout`. Not yet checked by hand.
+
 ### Later
 - **Game layer** (D11): levels, timers, leaderboard — designed in a dedicated discussion, building on drills/stats.
 - MediaPipe Pose: auto pattern box + target placement from head/shoulder positions.

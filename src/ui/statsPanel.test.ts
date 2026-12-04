@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HitResult } from '../game/hits';
 import { addResult, emptyStats, summarize } from '../game/stats';
-import { formatRows, screenSide, statsRows } from './statsPanel';
+import { formatRows, scoreboardText, screenSide, statsRows } from './statsPanel';
 
 const peak = {
   trackId: 1,
@@ -84,5 +84,41 @@ describe('formatRows', () => {
       ]),
     ).toBe('a           1\nlong label  2');
     expect(formatRows([])).toBe('');
+  });
+});
+
+describe('scoreboardText', () => {
+  const summary = summarize(
+    [
+      result('left', true, 100, -4),
+      result('left', true, 60, 6),
+      result('right', false, 0, 30),
+      result('right', true, 40, 1),
+    ].reduce(addResult, emptyStats()),
+  );
+
+  it('counts points per side in points mode, by the side drawn on screen', () => {
+    expect(scoreboardText(summary, 'points', false)).toMatchObject({
+      value: 200,
+      breakout: 'L 160 · R 40',
+    });
+    // Mirrored: video-left is drawn on the right.
+    expect(scoreboardText(summary, 'points', true).breakout).toBe('L 40 · R 160');
+  });
+
+  it('counts 1 per hit in hits mode, whatever the points', () => {
+    expect(scoreboardText(summary, 'hits', false)).toMatchObject({
+      value: 3,
+      breakout: 'L 2 · R 1',
+      detail: '3/4 hit · streak 1',
+    });
+  });
+
+  it('is empty-ish before the first throw', () => {
+    expect(scoreboardText(summarize(emptyStats()), 'hits', true)).toEqual({
+      value: 0,
+      breakout: 'L 0 · R 0',
+      detail: '',
+    });
   });
 });

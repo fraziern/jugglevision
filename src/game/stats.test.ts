@@ -42,7 +42,7 @@ describe('SessionStats', () => {
       heightStdPx: null,
       heightBiasPx: null,
     });
-    expect(s.left).toEqual({ scored: 0, hits: 0, accuracy: null });
+    expect(s.left).toEqual({ scored: 0, hits: 0, score: 0, accuracy: null });
   });
 
   it('counts hits and misses, accuracy, and a mean score with misses as 0', () => {
@@ -82,8 +82,8 @@ describe('SessionStats', () => {
         result('right', true, 90),
       ]),
     );
-    expect(s.left).toEqual({ scored: 3, hits: 2, accuracy: 2 / 3 });
-    expect(s.right).toEqual({ scored: 1, hits: 1, accuracy: 1 });
+    expect(s.left).toEqual({ scored: 3, hits: 2, score: 180, accuracy: 2 / 3 });
+    expect(s.right).toEqual({ scored: 1, hits: 1, score: 90, accuracy: 1 });
   });
 
   it('computes the spread and the bias of the peak height offset', () => {

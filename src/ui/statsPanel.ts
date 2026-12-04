@@ -1,5 +1,5 @@
 import type { Side } from '../game/hits';
-import type { SideSummary, StatsSummary } from '../game/stats';
+import type { ScoreMode, SideSummary, StatsSummary } from '../game/stats';
 
 /**
  * The side as drawn. `Side` is video-space; the mirrored display (the default) draws video-left on
@@ -40,6 +40,25 @@ export function statsRows(summary: StatsSummary, mirrored: boolean): [string, st
     ['height spread', spread],
     ['height offset', bias],
   ];
+}
+
+/** The corner score (SPEC 6.4): the number, the left/right breakout as drawn, and the detail line. */
+export function scoreboardText(
+  summary: StatsSummary,
+  mode: ScoreMode,
+  mirrored: boolean,
+): { value: number; breakout: string; detail: string } {
+  const count = (s: SideSummary): number => (mode === 'hits' ? s.hits : s.score);
+  const onScreen = (side: Side): SideSummary => summary[screenSide(side, mirrored)];
+  const value = mode === 'hits' ? summary.hits : summary.totalScore;
+  return {
+    value,
+    breakout: `L ${String(count(onScreen('left')))} · R ${String(count(onScreen('right')))}`,
+    detail:
+      summary.scored === 0
+        ? ''
+        : `${String(summary.hits)}/${String(summary.scored)} hit · streak ${String(summary.streak)}`,
+  };
 }
 
 /** Aligned "label  value" lines, as the HUD writes them. */

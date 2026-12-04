@@ -39,8 +39,8 @@ import { Toast } from './ui/toast';
 import { drawApexMarks, drawCountdown } from './ui/practiceOverlay';
 import { AudioFeedback } from './ui/audioFeedback';
 import { drawFeedback } from './ui/feedbackOverlay';
-import { addResult, emptyStats, summarize } from './game/stats';
-import { formatRows, screenSide, statsRows } from './ui/statsPanel';
+import { addResult, emptyStats, isScoreMode, summarize, type ScoreMode } from './game/stats';
+import { formatRows, scoreboardText, screenSide, statsRows } from './ui/statsPanel';
 import { downloadTextFile } from './ui/downloadFile';
 import { TrackLog } from './track/trackLog';
 import { LiveErrorMeter } from './track/liveError';
@@ -147,25 +147,33 @@ const statsPanel = byId('stats-panel', HTMLElement);
 const statsText = byId('stats-text', HTMLPreElement);
 const scoreValue = byId('score-value', HTMLElement);
 const scoreSub = byId('score-sub', HTMLElement);
+const scoreBreakout = byId('score-breakout', HTMLElement);
 let shownScore = 0;
+const scoreModeSelect = byId('score-mode-select', HTMLSelectElement);
+scoreModeSelect.value = saved.scoreMode;
+const scoreModeNow = (): ScoreMode =>
+  isScoreMode(scoreModeSelect.value) ? scoreModeSelect.value : 'points';
+scoreModeSelect.addEventListener('change', () => {
+  renderStats();
+  persistSoon();
+});
 
 /** Writes the panel: shown while the targets are, with the sides as they are drawn. */
 function renderStats(): void {
   statsPanel.hidden = !targetsToggle.checked;
   const summary = summarize(stats);
   statsText.textContent = formatRows(statsRows(summary, videoCanvas.mirrored));
-  // The big score in the corner (SPEC 6.2): points, then hits of throws and the streak.
-  scoreValue.textContent = String(summary.totalScore);
-  scoreSub.textContent =
-    summary.scored === 0
-      ? ''
-      : `${String(summary.hits)}/${String(summary.scored)} hit · streak ${String(summary.streak)}`;
-  if (summary.totalScore > shownScore) {
+  // The big score in the corner (SPEC 6.2, 6.4): by the chosen mode, the left/right breakout, then hits and streak.
+  const board = scoreboardText(summary, scoreModeNow(), videoCanvas.mirrored);
+  scoreValue.textContent = String(board.value);
+  scoreBreakout.textContent = board.breakout;
+  scoreSub.textContent = board.detail;
+  if (board.value > shownScore) {
     scoreValue.classList.remove('pop');
     scoreValue.getBoundingClientRect(); // a layout read, so the animation restarts
     scoreValue.classList.add('pop');
   }
-  shownScore = summary.totalScore;
+  shownScore = board.value;
 }
 function resetStats(): void {
   stats = emptyStats();
@@ -327,6 +335,7 @@ function currentSettings(): Settings {
   return {
     version: settingsVersion,
     mirror: mirrorToggle.checked,
+    scoreMode: scoreModeNow(),
     hudVisible: hudToggle.checked,
     source: lastSourceKind,
     boxVisible: boxToggle.checked,

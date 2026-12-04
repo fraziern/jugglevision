@@ -11,6 +11,7 @@ const full: Settings = {
   target: { xFrac: 0.6, yFrac: 0.1 },
   difficulty: 'hard',
   presetRadii: { easy: 0.2, medium: 0.12, hard: 0.05 },
+  scoreMode: 'hits',
   hudVisible: true,
   trailFadeSec: 45,
 };
@@ -97,6 +98,14 @@ describe('settings', () => {
     expect(parseSettings(JSON.stringify(legacy(9))).presetRadii.medium).toBe(0.25);
     expect(parseSettings(JSON.stringify(legacy('x'))).presetRadii.medium).toBe(0.1);
     expect(parseSettings(JSON.stringify(legacy(null))).presetRadii.medium).toBe(0.1);
+  });
+
+  it('takes an unknown or missing score mode as points', () => {
+    expect(parseSettings(JSON.stringify({ ...full, scoreMode: 'x' })).scoreMode).toBe('points');
+    const old: Record<string, unknown> = { ...full };
+    delete old.scoreMode;
+    expect(parseSettings(JSON.stringify(old)).scoreMode).toBe('points');
+    expect(parseSettings(serializeSettings(full)).scoreMode).toBe('hits');
   });
 
   it('keeps the tracker HUD off unless a save says true', () => {
