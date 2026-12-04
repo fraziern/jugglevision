@@ -1,44 +1,54 @@
 import { describe, expect, it } from 'vitest';
-import { defaultRadiusFrac, maxRadiusFrac, minRadiusFrac } from './targets';
-import { presetById, presetForRadius, presets } from './presets';
+import { maxRadiusFrac, minRadiusFrac } from './targets';
+import {
+  clampPresetRadius,
+  defaultPreset,
+  defaultPresetRadii,
+  isPresetId,
+  parsePresetRadii,
+  presetIds,
+  presetLabels,
+} from './presets';
+import { defaultRadiusFrac } from './targets';
 
 describe('presets', () => {
-  it('get harder as the radius shrinks, and all fit the slider range', () => {
-    const radii = presets.map((p) => p.radiusFrac);
-    expect(radii).toEqual([...radii].sort((a, b) => b - a));
-    for (const r of radii) {
+  it('start harder as the radius shrinks, inside the slider range, medium the app default', () => {
+    const { easy, medium, hard } = defaultPresetRadii;
+    expect(easy).toBeGreaterThan(medium);
+    expect(medium).toBeGreaterThan(hard);
+    for (const r of [easy, medium, hard]) {
       expect(r).toBeGreaterThanOrEqual(minRadiusFrac);
       expect(r).toBeLessThanOrEqual(maxRadiusFrac);
     }
+    expect(medium).toBe(defaultRadiusFrac);
+    expect(defaultPreset).toBe('medium');
   });
 
-  it('medium is the default radius', () => {
-    expect(presetById('medium')?.radiusFrac).toBe(defaultRadiusFrac);
+  it('has a label for every id', () => {
+    for (const id of presetIds) expect(presetLabels[id].length).toBeGreaterThan(0);
+    expect(new Set(presetIds).size).toBe(3);
   });
 
-  it('finds a preset from its radius, within a slider step, else custom', () => {
-    expect(presetForRadius(0.15)?.id).toBe('easy');
-    expect(presetForRadius(0.1)?.id).toBe('medium');
-    expect(presetForRadius(0.06)?.id).toBe('hard');
-    expect(presetForRadius(0.1 + 1e-9)?.id).toBe('medium');
-    expect(presetForRadius(0.12)).toBeNull();
-    expect(presetForRadius(Number.NaN)).toBeNull();
+  it('knows an id from anything else', () => {
+    expect(isPresetId('hard')).toBe(true);
+    expect(isPresetId('custom')).toBe(false);
+    expect(isPresetId(3)).toBe(false);
   });
 
-  it('has unique ids, and every preset is found from its own radius', () => {
-    expect(new Set(presets.map((p) => p.id)).size).toBe(presets.length);
-    for (const p of presets) expect(presetForRadius(p.radiusFrac)).toBe(p);
+  it('keeps a radius in the slider range and falls back for a non-number', () => {
+    expect(clampPresetRadius(5, 0.1)).toBe(maxRadiusFrac);
+    expect(clampPresetRadius(0, 0.1)).toBe(minRadiusFrac);
+    expect(clampPresetRadius('x', 0.1)).toBe(0.1);
+    expect(clampPresetRadius(Number.NaN, 0.1)).toBe(0.1);
   });
 
-  it('calls the in-between slider steps and just over half a step away custom', () => {
-    expect(presetForRadius(0.065)).toBeNull();
-    expect(presetForRadius(0.055)).toBeNull();
-    expect(presetForRadius(0.103)).toBeNull();
-    expect(presetForRadius(0.097)).toBeNull();
-  });
-
-  it('looks a preset up by id', () => {
-    expect(presetById('hard')?.label).toBe('Hard');
-    expect(presetById('nope')).toBeNull();
+  it('parses saved radii one by one', () => {
+    expect(parsePresetRadii({ easy: 0.2, medium: 'x', hard: 99 })).toEqual({
+      easy: 0.2,
+      medium: defaultPresetRadii.medium,
+      hard: maxRadiusFrac,
+    });
+    expect(parsePresetRadii(null)).toEqual(defaultPresetRadii);
+    expect(parsePresetRadii([1, 2])).toEqual(defaultPresetRadii);
   });
 });

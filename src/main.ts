@@ -27,7 +27,7 @@ import {
   minMarksForSuggestion,
   suggestSetup,
 } from './game/practice';
-import { presetById, presetForRadius, presets } from './game/presets';
+import { isPresetId, presetIds, presetLabels, type PresetId } from './game/presets';
 import { drawApexMarks, drawCountdown } from './ui/practiceOverlay';
 import { AudioFeedback } from './ui/audioFeedback';
 import { drawFeedback } from './ui/feedbackOverlay';
@@ -65,6 +65,9 @@ const saved = loadSettings();
 mirrorToggle.checked = saved.mirror;
 /** The source of the last activation, or the saved one until something is chosen. */
 let lastSourceKind: SourceKind | null = saved.source;
+/** The difficulty presets (SPEC 5.3): each keeps the radius the slider last gave it. */
+const presetRadii = { ...saved.presetRadii };
+let difficulty: PresetId = saved.difficulty;
 /** Declared here, before anything that can call `persistSoon` (enabling an editor fires `onChange`). */
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -262,7 +265,7 @@ if (saved.box !== null) {
 }
 boxToggle.checked = saved.boxVisible;
 targetsToggle.checked = saved.targetsVisible;
-targets.setRadiusFrac(saved.radiusFrac);
+targets.setRadiusFrac(presetRadii[difficulty]);
 if (saved.target !== null) targets.setTarget(saved.target);
 updateEditing();
 
@@ -280,7 +283,8 @@ function currentSettings(): Settings {
         ? null
         : { ...box, frameWidthPx: frame.widthPx, frameHeightPx: frame.heightPx },
     target: targets.place,
-    radiusFrac: targets.radiusFrac,
+    difficulty,
+    presetRadii: { ...presetRadii },
     trailFadeSec,
   };
 }
@@ -302,27 +306,30 @@ addEventListener('visibilitychange', () => {
 radiusSlider.min = String(minRadiusFrac * 100);
 radiusSlider.value = String(targets.radiusFrac * 100); // a reload may have restored an old value
 radiusSlider.max = String(maxRadiusFrac * 100);
-// Difficulty presets (SPEC 5.3) are radii: the menu follows the slider and the slider the menu.
+// Difficulty presets (SPEC 5.3): the menu picks a preset and the slider sets that preset's radius,
+// which is remembered. The options show each radius.
 const difficultySelect = byId('difficulty-select', HTMLSelectElement);
-for (const p of presets) difficultySelect.add(new Option(p.label, p.id));
-const customOption = new Option('Custom', 'custom');
-difficultySelect.add(customOption);
+for (const id of presetIds) difficultySelect.add(new Option(presetLabels[id], id));
 function showDifficulty(): void {
-  const preset = presetForRadius(targets.radiusFrac);
-  difficultySelect.value = preset?.id ?? 'custom';
-  customOption.hidden = preset !== null; // Custom is a state (the slider moved), not a choice
+  for (const option of difficultySelect.options) {
+    if (!isPresetId(option.value)) continue;
+    option.text = `${presetLabels[option.value]} (${(presetRadii[option.value] * 100).toFixed(1).replace(/.0$/, '')}%)`;
+  }
+  difficultySelect.value = difficulty;
+  radiusSlider.value = String(presetRadii[difficulty] * 100);
 }
 showDifficulty();
 difficultySelect.addEventListener('change', () => {
-  const preset = presetById(difficultySelect.value);
-  if (preset === null) return; // Custom: leave the radius where it is
-  targets.setRadiusFrac(preset.radiusFrac);
-  radiusSlider.value = String(targets.radiusFrac * 100);
+  if (!isPresetId(difficultySelect.value)) return;
+  difficulty = difficultySelect.value;
+  targets.setRadiusFrac(presetRadii[difficulty]);
+  showDifficulty();
   videoCanvas.draw();
   persistSoon();
 });
 radiusSlider.addEventListener('input', () => {
   targets.setRadiusFrac(Number(radiusSlider.value) / 100);
+  presetRadii[difficulty] = targets.radiusFrac; // the slider sets the selected preset
   showDifficulty();
   videoCanvas.draw();
   persistSoon();

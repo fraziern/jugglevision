@@ -25,7 +25,7 @@ A browser app that watches you juggle LED balls through a webcam, tracks every b
 Use **desktop Chrome or Edge**. Firefox runs, but at about half the frame rate on 1080p60 clips.
 
 - **Practice mode** (live-camera target setting): turn on Practice, throw a few, and each apex leaves a dot that fades over 30 s (Trail slider). Suggest targets puts the targets at the middle of those dots (and slides the pattern box sideways so its center line is the middle of your throws, since the two targets mirror about it); Start counts down 5 s so you can get back in position, then clears the dots and starts scoring.
-- **Difficulty**: Easy, Medium and Hard set the target radius to 15%, 10% or 6% of the pattern box width; the Radius slider fine-tunes it (the menu then reads Custom).
+- **Difficulty**: Easy, Medium and Hard each remember a target radius (15%, 10% and 6% of the pattern box width to start). Pick one, then set its size with the Radius slider; picking it again later recalls that size. Saved with the setup.
 - **Saved setup**: the mirror toggle, pattern box (with the frame it was drawn on), target position and radius, which of the box and targets are shown, and the last source are kept in this browser’s localStorage and restored on reload. A reload goes back to the camera if that was the source; a clip has to be opened again. Nothing leaves the device.
 
 ## Setup

@@ -5,7 +5,15 @@
  */
 import type { PatternBox } from './patternBox';
 import { clampFadeSec, defaultFadeSec } from './practice';
-import { maxRadiusFrac, minRadiusFrac, defaultRadiusFrac } from './targets';
+import {
+  clampPresetRadius,
+  defaultPreset,
+  defaultPresetRadii,
+  isPresetId,
+  parsePresetRadii,
+  type PresetId,
+  type PresetRadii,
+} from './presets';
 
 export const settingsVersion = 1;
 
@@ -30,7 +38,10 @@ export interface Settings {
   box: SavedBox | null;
   /** The target (`Target` without the radius): half-box widths from the center line, box heights from the top. Null while it was never made or moved (the default is then rebuilt from the box). */
   target: { xFrac: number; yFrac: number } | null;
-  radiusFrac: number;
+  /** The difficulty preset the Radius slider edits (SPEC 5.3); the target radius is that preset's. */
+  difficulty: PresetId;
+  /** Each preset's radius, in box widths: set with the slider, remembered. */
+  presetRadii: PresetRadii;
   /** How long a practice dot stays, in seconds (SPEC 5.2). */
   trailFadeSec: number;
 }
@@ -43,7 +54,8 @@ export const defaultSettings: Settings = {
   targetsVisible: false,
   box: null,
   target: null,
-  radiusFrac: defaultRadiusFrac,
+  difficulty: defaultPreset,
+  presetRadii: defaultPresetRadii,
   trailFadeSec: defaultFadeSec,
 };
 
@@ -94,9 +106,14 @@ export function parseSettings(text: string | null): Settings {
       Math.abs(target.yFrac) <= maxTargetFrac
         ? { xFrac: target.xFrac, yFrac: target.yFrac }
         : null,
-    radiusFrac: finite(raw.radiusFrac)
-      ? Math.min(maxRadiusFrac, Math.max(minRadiusFrac, raw.radiusFrac))
-      : defaultRadiusFrac,
+    difficulty: isPresetId(raw.difficulty) ? raw.difficulty : defaultPreset,
+    presetRadii: parsePresetRadii(
+      raw.presetRadii ??
+        // Saved before presets had memory: the one radius was the medium preset.
+        (finite(raw.radiusFrac)
+          ? { medium: clampPresetRadius(raw.radiusFrac, defaultPresetRadii.medium) }
+          : null),
+    ),
     trailFadeSec: finite(raw.trailFadeSec) ? clampFadeSec(raw.trailFadeSec) : defaultFadeSec,
   };
 }

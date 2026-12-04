@@ -9,7 +9,8 @@ const full: Settings = {
   targetsVisible: true,
   box: { x1: 100, y1: 50, x2: 900, y2: 600, frameWidthPx: 1280, frameHeightPx: 720 },
   target: { xFrac: 0.6, yFrac: 0.1 },
-  radiusFrac: 0.15,
+  difficulty: 'hard',
+  presetRadii: { easy: 0.2, medium: 0.12, hard: 0.05 },
   trailFadeSec: 45,
 };
 
@@ -34,7 +35,7 @@ describe('settings', () => {
     expect(got.box).toBeNull();
     expect(got.target).toBeNull();
     expect(got.source).toBe('camera');
-    expect(got.radiusFrac).toBe(0.15);
+    expect(got.presetRadii).toEqual(full.presetRadii);
   });
 
   it('rejects a box with a missing or non-positive frame or a non-finite number', () => {
@@ -72,10 +73,26 @@ describe('settings', () => {
     expect(parseSettings(JSON.stringify({ ...full, trailFadeSec: 'x' })).trailFadeSec).toBe(30);
   });
 
-  it('keeps the radius in the slider range and takes an unknown source as none', () => {
-    expect(parseSettings(JSON.stringify({ ...full, radiusFrac: 5 })).radiusFrac).toBe(0.25);
-    expect(parseSettings(JSON.stringify({ ...full, radiusFrac: 0 })).radiusFrac).toBe(0.02);
-    expect(parseSettings(JSON.stringify({ ...full, radiusFrac: 'x' })).radiusFrac).toBe(0.1);
+  it('keeps each preset radius in the slider range on its own, and an unknown source as none', () => {
+    const got = parseSettings(
+      JSON.stringify({ ...full, presetRadii: { easy: 5, medium: 0, hard: 'x' } }),
+    );
+    expect(got.presetRadii).toEqual({ easy: 0.25, medium: 0.02, hard: 0.06 });
     expect(parseSettings(JSON.stringify({ ...full, source: 'tv' })).source).toBeNull();
+  });
+
+  it('takes an unknown difficulty as medium', () => {
+    expect(parseSettings(JSON.stringify({ ...full, difficulty: 'custom' })).difficulty).toBe(
+      'medium',
+    );
+  });
+
+  it('reads a setup saved before presets had memory: its one radius becomes medium', () => {
+    const old: Record<string, unknown> = { ...full, radiusFrac: 0.13 };
+    delete old.presetRadii;
+    delete old.difficulty;
+    const got = parseSettings(JSON.stringify(old));
+    expect(got.presetRadii).toEqual({ easy: 0.15, medium: 0.13, hard: 0.06 });
+    expect(got.difficulty).toBe('medium');
   });
 });

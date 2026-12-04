@@ -1,28 +1,49 @@
 /**
- * Difficulty presets (SPEC 5.3): named target radii, as a fraction of the pattern box width (the
- * unit of `TargetEditor.radiusFrac`). A preset is only a radius, so the selection is derived from
- * it: a radius that matches no preset (the slider moved) is "custom". Pure: no DOM.
+ * Difficulty presets (SPEC 5.3): three named target radii, as a fraction of the pattern box width
+ * (the unit of `TargetEditor.radiusFrac`). The player sets each one with the Radius slider: the
+ * selected preset is the one the slider edits, and every preset keeps its own radius (saved with
+ * the setup, SPEC 5.1), so choosing Easy, Medium or Hard recalls it. Pure: no DOM.
  */
-export interface Preset {
-  id: 'easy' | 'medium' | 'hard';
-  label: string;
-  radiusFrac: number;
+import { defaultRadiusFrac, maxRadiusFrac, minRadiusFrac } from './targets';
+
+export type PresetId = 'easy' | 'medium' | 'hard';
+
+export const presetIds: readonly PresetId[] = ['easy', 'medium', 'hard'];
+
+export const presetLabels: Readonly<Record<PresetId, string>> = {
+  easy: 'Easy',
+  medium: 'Medium',
+  hard: 'Hard',
+};
+
+export type PresetRadii = Record<PresetId, number>;
+
+/** What a preset is until the player sets it. Medium is the app's default radius. */
+export const defaultPresetRadii: Readonly<PresetRadii> = {
+  easy: 0.15,
+  medium: defaultRadiusFrac,
+  hard: 0.06,
+};
+
+export const defaultPreset: PresetId = 'medium';
+
+export function isPresetId(value: unknown): value is PresetId {
+  return presetIds.some((id) => id === value);
 }
 
-export const presets: readonly Preset[] = [
-  { id: 'easy', label: 'Easy', radiusFrac: 0.15 },
-  { id: 'medium', label: 'Medium', radiusFrac: 0.1 },
-  { id: 'hard', label: 'Hard', radiusFrac: 0.06 },
-];
-
-/** The Radius slider's step in index.html (0.5 percent of the box width). */
-const sliderStepFrac = 0.005;
-
-/** The preset whose radius this is (within half a slider step), or null for a custom radius. */
-export function presetForRadius(radiusFrac: number): Preset | null {
-  return presets.find((p) => Math.abs(p.radiusFrac - radiusFrac) < sliderStepFrac / 2) ?? null;
+/** A radius kept in the slider's range; the default for anything that is not a number. */
+export function clampPresetRadius(radiusFrac: unknown, fallback: number): number {
+  return typeof radiusFrac === 'number' && Number.isFinite(radiusFrac)
+    ? Math.min(maxRadiusFrac, Math.max(minRadiusFrac, radiusFrac))
+    : fallback;
 }
 
-export function presetById(id: string): Preset | null {
-  return presets.find((p) => p.id === id) ?? null;
+/** The radii from stored data: each one on its own, so one bad value costs only itself. */
+export function parsePresetRadii(raw: unknown): PresetRadii {
+  const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  return {
+    easy: clampPresetRadius(record.easy, defaultPresetRadii.easy),
+    medium: clampPresetRadius(record.medium, defaultPresetRadii.medium),
+    hard: clampPresetRadius(record.hard, defaultPresetRadii.hard),
+  };
 }
