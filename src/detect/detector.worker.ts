@@ -64,6 +64,24 @@ function post(msg: FromWorker): void {
   postMessage(msg);
 }
 
+/**
+ * A few throwaway runs before the detector reports ready. The first runs on WebGPU compile shaders
+ * and allocate buffers and take far longer than later ones; in a live A1 log the detector ran at
+ * 6 rounds/s in the first second and 9 in the second, against 18-19 from then on, which left the
+ * first throws without enough detections to find their apexes (SPEC 3.9).
+ */
+async function warmUp(session: ort.InferenceSession, size: number): Promise<void> {
+  const input = new ort.Tensor('float32', new Float32Array(3 * size * size), [1, 3, size, size]);
+  const inputName = session.inputNames[0] ?? 'images';
+  try {
+    for (let i = 0; i < warmUpRuns; i++) await session.run({ [inputName]: input });
+  } catch {
+    // A failed warm-up only means the first real runs are slow; detection reports its own errors.
+  }
+}
+
+const warmUpRuns = 3;
+
 async function init(config: DetectorConfig): Promise<FromWorker> {
   const startMs = performance.now();
   await state?.session.release();
@@ -81,6 +99,7 @@ async function init(config: DetectorConfig): Promise<FromWorker> {
     },
   );
   const size = config.inputSizePx;
+  await warmUp(created.value, size);
   const canvas = new OffscreenCanvas(size, size);
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (ctx === null) throw new Error('OffscreenCanvas 2D context unavailable');
