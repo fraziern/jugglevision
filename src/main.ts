@@ -458,12 +458,18 @@ const ringFadeMs = 800;
 let ringFrom = 1;
 let ringTo = 1;
 let ringStartMs = 0;
+let ringRedrawPending = false;
 function ringAlphaNow(): number {
   const k = Math.min(1, (performance.now() - ringStartMs) / ringFadeMs);
-  if (k < 1)
+  // A paused frame has no loop to redraw during the fade. One redraw at a time: this is called by
+  // two overlays per draw, so scheduling one each would double the redraws every frame.
+  if (k < 1 && !ringRedrawPending) {
+    ringRedrawPending = true;
     requestAnimationFrame(() => {
+      ringRedrawPending = false;
       videoCanvas.draw();
-    }); // a paused frame has no loop to redraw
+    });
+  }
   return ringFrom + (ringTo - ringFrom) * k;
 }
 function fadeRingsTo(alpha: number): void {
