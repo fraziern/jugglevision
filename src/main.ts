@@ -9,6 +9,8 @@ import { DetectionController } from './ui/detectionController';
 import { availableModels } from './detect/models';
 import { drawDetections } from './ui/detectionOverlay';
 import { drawTracks } from './ui/trackOverlay';
+import { drawFeedbackTrails } from './ui/feedbackTrail';
+import { trailStyleLabels, trailStyles, type TrailStyle } from './game/trailShape';
 import { PatternBoxEditor } from './game/patternBox';
 import { settingsVersion, type Settings, type SourceKind } from './game/settings';
 import { loadSettings, saveSettings } from './ui/settingsStore';
@@ -156,6 +158,16 @@ const scoreValue = byId('score-value', HTMLElement);
 const scoreSub = byId('score-sub', HTMLElement);
 const scoreBreakout = byId('score-breakout', HTMLElement);
 let shownScore = 0;
+let trailStyle: TrailStyle = saved.trailStyle;
+const trailSelect = byId('trail-select', HTMLSelectElement);
+for (const s of trailStyles) trailSelect.add(new Option(trailStyleLabels[s], String(s)));
+trailSelect.value = String(trailStyle);
+trailSelect.addEventListener('change', () => {
+  const v = Number(trailSelect.value);
+  trailStyle = trailStyles.find((s) => s === v) ?? 0;
+  videoCanvas.draw();
+  persistSoon();
+});
 const scoreModeSelect = byId('score-mode-select', HTMLSelectElement);
 scoreModeSelect.value = saved.scoreMode;
 const scoreModeNow = (): ScoreMode =>
@@ -285,6 +297,10 @@ mirrorToggle.addEventListener('change', () => {
 videoCanvas.addOverlay((ctx, view) => {
   drawDetections(ctx, view, detection.detections, detection.currentModel);
 });
+// The feedback trails (SPEC 5.5): their own overlay, for the player; the look is the Trails menu.
+videoCanvas.addOverlay((ctx, view) => {
+  drawFeedbackTrails(ctx, view, tracker.tracks, trailStyle);
+});
 // The tracker's trails and rings are debug drawing: shown in practice mode or with the tracker HUD.
 // (Read from the page, not `practiceToggle`, which is declared further down and may not exist yet
 // when a first draw happens at load.)
@@ -354,6 +370,7 @@ function currentSettings(): Settings {
   return {
     version: settingsVersion,
     mirror: mirrorToggle.checked,
+    trailStyle,
     drillSec: drillSec(),
     scoreMode: scoreModeNow(),
     hudVisible: hudToggle.checked,

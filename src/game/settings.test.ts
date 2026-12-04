@@ -11,6 +11,7 @@ const full: Settings = {
   target: { xFrac: 0.6, yFrac: 0.1 },
   difficulty: 'hard',
   presetRadii: { easy: 0.2, medium: 0.12, hard: 0.05 },
+  trailStyle: 4,
   drillSec: 90,
   scoreMode: 'hits',
   hudVisible: true,
@@ -99,6 +100,16 @@ describe('settings', () => {
     expect(parseSettings(JSON.stringify(legacy(9))).presetRadii.medium).toBe(0.25);
     expect(parseSettings(JSON.stringify(legacy('x'))).presetRadii.medium).toBe(0.1);
     expect(parseSettings(JSON.stringify(legacy(null))).presetRadii.medium).toBe(0.1);
+  });
+
+  it('keeps a trail look 0-5 and takes anything else as the default', () => {
+    expect(parseSettings(serializeSettings(full)).trailStyle).toBe(4);
+    expect(parseSettings(JSON.stringify({ ...full, trailStyle: 0 })).trailStyle).toBe(0);
+    expect(parseSettings(JSON.stringify({ ...full, trailStyle: 9 })).trailStyle).toBe(2);
+    expect(parseSettings(JSON.stringify({ ...full, trailStyle: '3' })).trailStyle).toBe(2);
+    const old: Record<string, unknown> = { ...full };
+    delete old.trailStyle;
+    expect(parseSettings(JSON.stringify(old)).trailStyle).toBe(2);
   });
 
   it('keeps a drill length on offer and defaults to 60 s otherwise', () => {
