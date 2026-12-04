@@ -10,7 +10,8 @@ export interface ChromeElements {
 /**
  * Slides the settings drawer and the playback bar in when the mouse moves and out after it has
  * been still (SPEC 6.1). A drag on the canvas does not summon them. The drawer stays while the
- * pointer is over it or a menu in it has focus, so an open menu is not pulled away.
+ * pointer is over it or a menu in it has focus, so an open menu is not pulled away; focus from a
+ * click is let go once the menu has been used or the pointer is outside again.
  */
 export class ChromeReveal {
   private readonly reveal = new IdleReveal();
@@ -59,6 +60,27 @@ export class ChromeReveal {
         focused = false;
       });
     }
+    // A menu clicked with the mouse keeps focus after it closes, which would hold the drawer open
+    // for good. So focus that came from a click is let go once the menu is used (a choice) or the
+    // pointer is seen outside the drawer (a closed menu sends no events while it is open). Focus
+    // from the keyboard (Tab) is left alone.
+    let mouseFocus = false;
+    drawer.addEventListener('pointerdown', () => {
+      mouseFocus = true;
+    });
+    window.addEventListener('keydown', () => {
+      mouseFocus = false;
+    });
+    const letGo = (): void => {
+      const active = document.activeElement;
+      if (mouseFocus && active instanceof HTMLElement && drawer.contains(active)) active.blur();
+    };
+    drawer.addEventListener('change', (e) => {
+      if (e.target instanceof HTMLSelectElement) letGo();
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (e.buttons === 0 && e.target instanceof Node && !drawer.contains(e.target)) letGo();
+    });
     this.timer = window.setInterval(() => {
       this.update();
     }, 150);
