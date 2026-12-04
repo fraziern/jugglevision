@@ -44,7 +44,9 @@ export class ApexMarks {
     return this.marks.length;
   }
 
+  /** Adds a mark and forgets those older than the longest fade (the slider can still be raised). */
   add(mark: ApexMark): void {
+    this.marks = this.marks.filter((m) => mark.tSec - m.tSec < maxFadeSec);
     this.marks.push(mark);
     if (this.marks.length > maxMarks) this.marks.splice(0, this.marks.length - maxMarks);
   }
@@ -53,15 +55,16 @@ export class ApexMarks {
     this.marks = [];
   }
 
-  /** The marks still visible at `nowSec`, with their opacity; older ones are dropped for good. */
+  /** The marks still visible at `nowSec`, with their opacity (a longer `fadeSec` brings older ones back). */
   active(nowSec: number, fadeSec: number): FadingMark[] {
     const fade = clampFadeSec(fadeSec);
-    this.marks = this.marks.filter((m) => nowSec - m.tSec < fade);
-    return this.marks.map((m) => ({
-      xPx: m.xPx,
-      yPx: m.yPx,
-      alpha: Math.max(0, 1 - Math.max(0, nowSec - m.tSec) / fade),
-    }));
+    return this.marks
+      .filter((m) => nowSec - m.tSec < fade)
+      .map((m) => ({
+        xPx: m.xPx,
+        yPx: m.yPx,
+        alpha: Math.max(0, 1 - Math.max(0, nowSec - m.tSec) / fade),
+      }));
   }
 }
 

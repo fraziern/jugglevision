@@ -12,19 +12,26 @@ import {
 const box = { x1: 100, y1: 50, x2: 500, y2: 450 }; // 400 x 400, center line x = 300
 
 describe('ApexMarks', () => {
-  it('fades linearly and drops marks older than the fade', () => {
+  it('fades linearly and hides marks older than the fade', () => {
     const marks = new ApexMarks();
     marks.add({ xPx: 1, yPx: 2, tSec: 10 });
     expect(marks.active(10, 30)[0]?.alpha).toBe(1);
     expect(marks.active(25, 30)[0]?.alpha).toBeCloseTo(0.5);
     expect(marks.active(40, 30)).toEqual([]);
-    expect(marks.count).toBe(0); // dropped for good
   });
 
-  it('a longer fade keeps a mark that a shorter one dropped (when asked in time)', () => {
+  it('a longer fade brings back a mark a shorter one hid', () => {
     const marks = new ApexMarks();
     marks.add({ xPx: 1, yPx: 2, tSec: 0 });
-    expect(marks.active(20, 60)).toHaveLength(1);
+    expect(marks.active(40, 30)).toEqual([]);
+    expect(marks.active(40, 60)).toHaveLength(1);
+  });
+
+  it('forgets marks older than the longest fade when a new one is added', () => {
+    const marks = new ApexMarks();
+    marks.add({ xPx: 1, yPx: 2, tSec: 0 });
+    marks.add({ xPx: 3, yPx: 4, tSec: 200 });
+    expect(marks.count).toBe(1);
   });
 
   it('a mark from the future (a seek back) is full strength, not negative', () => {

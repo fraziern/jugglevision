@@ -380,6 +380,7 @@ byId('suggest-button', HTMLButtonElement).addEventListener('click', () => {
   targets.setTarget(place);
   targetsToggle.checked = true;
   updateEditing();
+  renderStats(); // the stats panel shows only while the targets do
   practiceStatus.textContent = `Targets set from ${String(marks.length)} throws`;
   persistSoon();
   videoCanvas.draw();
@@ -394,6 +395,7 @@ startButton.addEventListener('click', () => {
   boxToggle.checked = false;
   targetsToggle.checked = true;
   updateEditing();
+  renderStats();
   persistSoon();
   startButton.disabled = true;
   countdown.start(performance.now());
@@ -715,6 +717,9 @@ function deactivate(): void {
   ringError.reset();
   peakDetector.reset();
   feedback.clear();
+  practiceMarks.clear(); // another source has its own media-time base
+  stopCountdown();
+  practiceStatus.textContent = '';
   peakLatencyMs.reset();
   lastResultText = '–';
   resetPeakCounts();
