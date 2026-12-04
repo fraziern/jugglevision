@@ -1,7 +1,4 @@
 import { CameraSource } from './capture/cameraSource';
-import { addRecord, type RoundRecord } from './game/history';
-import { loadHistory, saveHistory } from './ui/historyStore';
-import { renderHistory } from './ui/historyView';
 import { FrameScheduler } from './capture/frameScheduler';
 import { LoadSupersededError, type FrameSource, type VideoInfo } from './capture/frameSource';
 import { FrameStats } from './capture/frameStats';
@@ -40,11 +37,14 @@ import {
   type PresetId,
 } from './game/presets';
 import { drillLabel, drillLengthsSec, formatClock, parseDrillSec } from './game/drill';
+import { addRecord, type RoundRecord } from './game/history';
 import { ChromeReveal } from './ui/chromeReveal';
 import { Toast } from './ui/toast';
 import { drawApexMarks, drawCountdown } from './ui/practiceOverlay';
 import { AudioFeedback } from './ui/audioFeedback';
 import { drawFeedback } from './ui/feedbackOverlay';
+import { loadHistory, saveHistory } from './ui/historyStore';
+import { renderHistory } from './ui/historyView';
 import {
   addResult,
   emptyStats,
@@ -594,6 +594,8 @@ let roundStartMs = 0;
 let roundTotalSec = 0;
 /** The length the round was set to, 0 for an untimed run. */
 let roundPlannedSec = 0;
+/** The level the round began at (the setting may change before the card shows). */
+let roundDifficulty: PresetId = difficulty;
 /** The saved rounds (SPEC 5.6), oldest first. */
 let history = loadHistory();
 function recordRound(summary: StatsSummary): void {
@@ -602,7 +604,7 @@ function recordRound(summary: StatsSummary): void {
     endedAtMs: Date.now(), // labels the record only; no physics uses it
     durationSec: roundTotalSec,
     plannedSec: roundPlannedSec,
-    difficulty,
+    difficulty: roundDifficulty,
     points: summary.totalScore,
     hits: summary.hits,
     throws: summary.scored,
@@ -637,6 +639,7 @@ function beginDrill(): void {
   const seconds = drillSec();
   roundStartMs = performance.now();
   roundPlannedSec = seconds;
+  roundDifficulty = difficulty;
   if (seconds === 0) {
     untimedRun = true;
     return;
@@ -790,6 +793,7 @@ canvas.addEventListener('pointermove', (e) => {
 });
 /** What a click on the video does (and Space with the camera): start, cancel a start, or end a run. */
 function runAction(): void {
+  if (drillEndTimer !== null) return; // the round just ended: the card is about to show
   if (countdown.running) {
     // A click during the Start countdown cancels it, and the round that would follow.
     stopCountdown();
@@ -822,6 +826,7 @@ window.addEventListener(
     ) {
       return;
     }
+    if (!historyDialog.hidden || !drillSummaryEl.hidden) return; // a card is up: not behind it
     const t = e.target;
     if (t instanceof HTMLButtonElement || t instanceof HTMLSelectElement) return;
     if (t instanceof HTMLTextAreaElement) return;
