@@ -65,7 +65,10 @@ export function insideCircle(c: Circle, x: number, y: number, tolPx = 0): boolea
   return Math.hypot(x - c.xPx, y - c.yPx) <= c.radiusPx + tolPx;
 }
 
-type Drag = { grabDx: number; grabDy: number; start: Target };
+/** A drag moves the circles, or (grabbed at the edge) resizes them about the grabbed center. */
+type Drag =
+  | { mode: 'move'; grabDx: number; grabDy: number; start: Target }
+  | { mode: 'resize'; centerXPx: number; centerYPx: number; start: Target };
 
 /**
  * Holds the target and edits it with the pointer: drag either circle and both move, symmetrically
@@ -123,14 +126,30 @@ export class TargetEditor {
     return dRight <= dLeft ? 'right' : 'left';
   }
 
-  /** Grabs the circle under the pointer, keeping the offset from its center so it does not jump. */
+  /** Whether (x, y) is on a circle's edge (its outer band, where a drag resizes) rather than in its body. */
+  onEdge(x: number, y: number, tolPx: number): boolean {
+    const side = this.hover(x, y, tolPx);
+    const pair = this.circles;
+    if (side === null || pair === null) return false;
+    const c = pair[side];
+    const d = Math.hypot(x - c.xPx, y - c.yPx);
+    // A small circle keeps a body to grab: the edge band is at most the outer half.
+    return d >= c.radiusPx - Math.min(tolPx, c.radiusPx / 2);
+  }
+
+  /**
+   * Grabs the circle under the pointer. In its body, keeps the offset from the center so it does not
+   * jump; at its edge, resizes.
+   */
   pointerDown(x: number, y: number, tolPx: number): void {
     const side = this.hover(x, y, tolPx);
     const pair = this.circles;
     const start = this.target;
     if (side === null || pair === null || start === null) return;
     const c = pair[side];
-    this.drag = { grabDx: x - c.xPx, grabDy: y - c.yPx, start };
+    this.drag = this.onEdge(x, y, tolPx)
+      ? { mode: 'resize', centerXPx: c.xPx, centerYPx: c.yPx, start }
+      : { mode: 'move', grabDx: x - c.xPx, grabDy: y - c.yPx, start };
   }
 
   pointerMove(x: number, y: number): void {
@@ -139,6 +158,11 @@ export class TargetEditor {
     if (drag === null || box === null) return;
     const widthPx = box.x2 - box.x1;
     const heightPx = box.y2 - box.y1;
+    if (drag.mode === 'resize') {
+      const radiusFrac = Math.hypot(x - drag.centerXPx, y - drag.centerYPx) / widthPx;
+      this.setRadiusFrac(radiusFrac);
+      return;
+    }
     const cx = centerXPx(box);
     // Where the grabbed circle's center is now, as its distance from the center line (the other
     // circle is its mirror, so crossing the line just swaps the sides) and its height. The
@@ -158,12 +182,19 @@ export class TargetEditor {
     this.drag = null;
     if (drag === null) return false;
     const t = this.targetValue;
-    return t === null || t.xFrac !== drag.start.xFrac || t.yFrac !== drag.start.yFrac;
+    return (
+      t === null ||
+      t.xFrac !== drag.start.xFrac ||
+      t.yFrac !== drag.start.yFrac ||
+      t.radiusFrac !== drag.start.radiusFrac
+    );
   }
 
   /** Abandons the drag: the target goes back to where it started. */
   cancel(): void {
     if (this.drag !== null) {
+      // A move keeps a radius set meanwhile (the slider); a resize puts its own change back.
+      if (this.drag.mode === 'resize') this.radiusFracValue = this.drag.start.radiusFrac;
       this.targetValue = { ...this.drag.start, radiusFrac: this.radiusFracValue };
     }
     this.drag = null;

@@ -9,7 +9,12 @@ function targetDragEditor(editor: TargetEditor): DragEditor {
     get dragging() {
       return editor.dragging;
     },
-    cursorAt: (x, y, tolPx) => (editor.hover(x, y, tolPx) === null ? 'default' : 'grab'),
+    cursorAt: (x, y, tolPx) =>
+      editor.hover(x, y, tolPx) === null
+        ? 'default'
+        : editor.onEdge(x, y, tolPx)
+          ? 'ew-resize'
+          : 'grab',
     idleCursor: 'default',
     pointerDown: (x, y, tolPx) => {
       editor.pointerDown(x, y, tolPx);
@@ -26,7 +31,7 @@ function targetDragEditor(editor: TargetEditor): DragEditor {
   };
 }
 
-/** Pointer input for the targets on the video canvas: drag either circle to move both. */
+/** Pointer input for the targets on the video canvas: drag either circle to move both, or its edge to resize them. */
 export class TargetInput extends CanvasDragInput {
   constructor(canvas: HTMLCanvasElement, editor: TargetEditor, isMirrored: () => boolean) {
     super(canvas, targetDragEditor(editor), isMirrored);

@@ -319,6 +319,8 @@ Goal: while juggling the screen shows only the video, the targets and their feed
   *Built (2026-12-04):* `ScoreMode` and per-side `score` in `game/stats.ts`, `scoreboardText` in `ui/statsPanel.ts`, `scoreMode` in settings, the menu, `#score-breakout`. Not yet checked by hand.
 - **6.5 Practice and start from the video (*requested 2026-12-04*).** Dragging a target turns practice mode on (cancelling a countdown in progress); a click on the video (a press that moves under 5 px) while practice is on starts scoring, as the Start button does, with its countdown. Ignored while the pattern box is being edited.
   *Built (2026-12-04):* pointer handlers in `main.ts`, `startScoring()`. Not yet checked by hand.
+- **6.6 Drag the radius (*requested 2026-12-04*).** Dragging a target circle’s edge (cursor `ew-resize`) resizes both circles about the grabbed center; the body still moves them. The new radius is the selected difficulty preset’s, as with the slider, which follows. Like a move, it turns practice on. A small circle keeps a body to grab (the edge band is at most the outer half).
+  *Built (2026-12-04):* `TargetEditor` drag modes and `onEdge`, `targetInput` cursor, sync in `main.ts`. Not yet checked by hand.
 
 ### Later
 - **Game layer** (D11): levels, timers, leaderboard — designed in a dedicated discussion, building on drills/stats.

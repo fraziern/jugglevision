@@ -295,6 +295,12 @@ const targetsToggle = byId('targets-toggle', HTMLInputElement);
 const radiusSlider = byId('radius-slider', HTMLInputElement);
 const targetInput = new TargetInput(canvas, targets, () => videoCanvas.mirrored);
 targetInput.onChange = () => {
+  // An edge drag changed the radius: it edits the selected preset, like the slider.
+  if (Math.abs(targets.radiusFrac - presetRadii[difficulty]) > 1e-9) {
+    presetRadii[difficulty] = targets.radiusFrac;
+    radiusSlider.value = String(targets.radiusFrac * 100);
+    showDifficulty(false);
+  }
   videoCanvas.draw();
   persistSoon();
 };

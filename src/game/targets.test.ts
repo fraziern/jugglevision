@@ -213,6 +213,44 @@ describe('TargetEditor', () => {
     expect(editor.circles?.right.radiusPx).toBeCloseTo(20); // cancel keeps the new radius
   });
 
+  it('dragging the edge of a circle resizes both about the grabbed center, and does not move them', () => {
+    const { editor } = make();
+    const before = editor.circles;
+    const c = before?.right;
+    if (c === undefined) throw new Error('no circles');
+    expect(editor.onEdge(c.xPx + c.radiusPx - 2, c.yPx, 4)).toBe(true);
+    expect(editor.onEdge(c.xPx, c.yPx, 4)).toBe(false); // the body moves
+    editor.pointerDown(c.xPx + c.radiusPx - 2, c.yPx, 4);
+    editor.pointerMove(c.xPx + 60, c.yPx + 80); // 100 px from the center: a quarter of the box
+    expect(editor.radiusFrac).toBeCloseTo(0.25);
+    expect(editor.circles?.right.xPx).toBeCloseTo(c.xPx);
+    expect(editor.circles?.right.yPx).toBeCloseTo(c.yPx);
+    expect(editor.circles?.left.radiusPx).toBeCloseTo(100);
+    expect(editor.pointerUp()).toBe(true);
+  });
+
+  it('a resize is kept in the slider range and Escape puts the old radius back', () => {
+    const { editor } = make();
+    const c = editor.circles?.right;
+    if (c === undefined) throw new Error('no circles');
+    const old = editor.radiusFrac;
+    editor.pointerDown(c.xPx + c.radiusPx, c.yPx, 4);
+    editor.pointerMove(c.xPx + 5000, c.yPx);
+    expect(editor.radiusFrac).toBe(0.25);
+    editor.pointerMove(c.xPx, c.yPx);
+    expect(editor.radiusFrac).toBe(0.02);
+    editor.cancel();
+    expect(editor.radiusFrac).toBe(old);
+  });
+
+  it('a tiny circle still has a body to grab', () => {
+    const { editor } = make();
+    editor.setRadiusFrac(0.02); // 8 px
+    const c = editor.circles?.right;
+    if (c === undefined) throw new Error('no circles');
+    expect(editor.onEdge(c.xPx, c.yPx, 10)).toBe(false);
+  });
+
   it('place is null until the target is made or moved, and survives losing the box', () => {
     const { editor, setBox } = make();
     expect(editor.place).toBeNull();
