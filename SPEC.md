@@ -305,6 +305,7 @@ Each step is small, self-contained, and ends with a **Done when** check that can
 - **Game layer** (D11): levels, timers, leaderboard — designed in a dedicated discussion, building on drills/stats.
 - MediaPipe Pose: auto pattern box + target placement from head/shoulder positions.
 - **Stand-in-the-same-place aid** (*requested 2026-12-04*): detect the face/body (e.g. MediaPipe Pose or face detection, on-device like the rest) and show where the player stands relative to a saved reference position (an outline or a marker, and a cue when they are off), so each session starts from the same spot and the saved pattern box and targets still fit. Related to the MediaPipe Pose item above; the reference could be saved with the setup (5.1).
+- **Voice commands with Whisper** (*requested 2026-12-04*): hands-free control while juggling (e.g. "start", "stop", "suggest targets", "practice"), using a small Whisper model running on-device in the browser (no audio leaves the device). Needs a microphone permission and a short command vocabulary; check the model’s license is AGPL-compatible (OpenAI Whisper is MIT) and its size and speed on the baseline PC. Would drive the same actions as the Practice, Suggest targets and Start buttons (5.2).
 - 4–5 balls; same-color and color-cycling/flashing LED modes.
 - Phone support (lower-res model, front/back camera choice).
 - Replay of last N seconds with peak markers.
