@@ -305,9 +305,12 @@ radiusSlider.max = String(maxRadiusFrac * 100);
 // Difficulty presets (SPEC 5.3) are radii: the menu follows the slider and the slider the menu.
 const difficultySelect = byId('difficulty-select', HTMLSelectElement);
 for (const p of presets) difficultySelect.add(new Option(p.label, p.id));
-difficultySelect.add(new Option('Custom', 'custom'));
+const customOption = new Option('Custom', 'custom');
+difficultySelect.add(customOption);
 function showDifficulty(): void {
-  difficultySelect.value = presetForRadius(targets.radiusFrac)?.id ?? 'custom';
+  const preset = presetForRadius(targets.radiusFrac);
+  difficultySelect.value = preset?.id ?? 'custom';
+  customOption.hidden = preset !== null; // Custom is a state (the slider moved), not a choice
 }
 showDifficulty();
 difficultySelect.addEventListener('change', () => {

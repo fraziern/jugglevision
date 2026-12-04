@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { maxRadiusFrac, minRadiusFrac } from './targets';
+import { defaultRadiusFrac, maxRadiusFrac, minRadiusFrac } from './targets';
 import { presetById, presetForRadius, presets } from './presets';
 
 describe('presets', () => {
@@ -12,8 +12,7 @@ describe('presets', () => {
     }
   });
 
-  it('medium is the default radius', async () => {
-    const { defaultRadiusFrac } = await import('./targets');
+  it('medium is the default radius', () => {
     expect(presetById('medium')?.radiusFrac).toBe(defaultRadiusFrac);
   });
 
@@ -24,6 +23,18 @@ describe('presets', () => {
     expect(presetForRadius(0.1 + 1e-9)?.id).toBe('medium');
     expect(presetForRadius(0.12)).toBeNull();
     expect(presetForRadius(Number.NaN)).toBeNull();
+  });
+
+  it('has unique ids, and every preset is found from its own radius', () => {
+    expect(new Set(presets.map((p) => p.id)).size).toBe(presets.length);
+    for (const p of presets) expect(presetForRadius(p.radiusFrac)).toBe(p);
+  });
+
+  it('calls the in-between slider steps and just over half a step away custom', () => {
+    expect(presetForRadius(0.065)).toBeNull();
+    expect(presetForRadius(0.055)).toBeNull();
+    expect(presetForRadius(0.103)).toBeNull();
+    expect(presetForRadius(0.097)).toBeNull();
   });
 
   it('looks a preset up by id', () => {

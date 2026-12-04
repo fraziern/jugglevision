@@ -15,9 +15,12 @@ export const presets: readonly Preset[] = [
   { id: 'hard', label: 'Hard', radiusFrac: 0.06 },
 ];
 
-/** The preset whose radius this is (within a slider step), or null for a custom radius. */
+/** The Radius slider's step in index.html (0.5 percent of the box width). */
+const sliderStepFrac = 0.005;
+
+/** The preset whose radius this is (within half a slider step), or null for a custom radius. */
 export function presetForRadius(radiusFrac: number): Preset | null {
-  return presets.find((p) => Math.abs(p.radiusFrac - radiusFrac) < 0.0025) ?? null;
+  return presets.find((p) => Math.abs(p.radiusFrac - radiusFrac) < sliderStepFrac / 2) ?? null;
 }
 
 export function presetById(id: string): Preset | null {
