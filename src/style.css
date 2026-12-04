@@ -163,6 +163,20 @@ body {
   color: rgb(255 255 255 / 72%);
 }
 
+/* Shown while practice mode is on: unscored throws must not be mistaken for a run. */
+.practice-label {
+  position: absolute;
+  top: 18px;
+  left: 24px;
+  font-size: clamp(1.75rem, 6vh, 4rem);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  color: var(--accent);
+  pointer-events: none;
+  text-shadow: 0 2px 18px rgb(0 0 0 / 70%);
+}
+
 /* Reserved for the drill countdown (SPEC 5.4). */
 .timer {
   position: absolute;

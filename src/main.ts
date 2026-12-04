@@ -444,7 +444,13 @@ function stopCountdown(): void {
   countdownTimer = null;
   startButton.disabled = false;
 }
+const practiceLabel = byId('practice-label', HTMLElement);
+/** The large "Practice Mode" label on the stage, shown while practice is on. */
+function showPracticeLabel(): void {
+  practiceLabel.hidden = !practiceToggle.checked;
+}
 practiceToggle.addEventListener('change', () => {
+  showPracticeLabel();
   if (!practiceToggle.checked) {
     stopCountdown();
     practiceMarks.clear();
@@ -496,6 +502,7 @@ startButton.addEventListener('click', () => {
     if (state.finished) {
       stopCountdown();
       practiceToggle.checked = false;
+      showPracticeLabel();
       practiceMarks.clear();
       resetStats();
       resetPeakCounts();
