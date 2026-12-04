@@ -225,6 +225,8 @@ byId('history-clear', HTMLButtonElement).addEventListener('click', () => {
   if (history.length === 0 || !window.confirm('Delete all saved rounds?')) return;
   history = [];
   saveHistory(history);
+  syncHistoryButton();
+  closeHistory(); // nothing left to show
   renderHistory(byId('history-body', HTMLElement), history);
 });
 historyDialog.addEventListener('keydown', (e) => {
@@ -598,6 +600,11 @@ let roundPlannedSec = 0;
 let roundDifficulty: PresetId = difficulty;
 /** The saved rounds (SPEC 5.6), oldest first. */
 let history = loadHistory();
+/** The history button works once there is a round to show. */
+function syncHistoryButton(): void {
+  historyButton.disabled = history.length === 0;
+}
+syncHistoryButton();
 function recordRound(summary: StatsSummary): void {
   if (summary.scored === 0) return; // nothing was thrown: nothing to keep
   const record: RoundRecord = {
@@ -612,6 +619,7 @@ function recordRound(summary: StatsSummary): void {
   };
   history = addRecord(history, record);
   saveHistory(history);
+  syncHistoryButton();
 }
 function showDrillSummary(): void {
   drillEndTimer = null;
