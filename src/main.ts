@@ -725,6 +725,13 @@ canvas.addEventListener('pointermove', (e) => {
 canvas.addEventListener('pointerup', (e) => {
   const click = press !== null && !press.moved && e.button === 0;
   press = null;
+  if (click && countdown.running) {
+    // A click during the Start countdown cancels it, and the round that would follow.
+    stopCountdown();
+    say('Start canceled');
+    videoCanvas.draw();
+    return;
+  }
   // Practice or not: a click starts a run, unless one is starting or a timed round is on.
   if (!click || boxToggle.checked || drillClock.running) return;
   if (untimedRun)
