@@ -1,3 +1,4 @@
+import { formatClock } from '../game/drill';
 import type { Side } from '../game/hits';
 import type { ScoreMode, SideSummary, StatsSummary } from '../game/stats';
 
@@ -66,11 +67,13 @@ export function drillSummaryRows(
   summary: StatsSummary,
   mode: ScoreMode,
   mirrored: boolean,
+  totalSec = 0,
 ): [string, string][] {
   const board = scoreboardText(summary, mode, mirrored);
   const rows = Object.fromEntries(statsRows(summary, mirrored));
   return [
     [mode === 'hits' ? 'hits' : 'points', String(board.value)],
+    ['time', formatClock(Math.round(totalSec))],
     ['throws', rows['throws'] ?? '–'],
     ['accuracy', rows['accuracy'] ?? '–'],
     ['best streak', String(summary.bestStreak)],

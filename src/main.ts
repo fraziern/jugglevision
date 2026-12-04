@@ -551,17 +551,22 @@ function cancelDrill(): void {
   fadeRingsTo(1);
 }
 /** The clock hit zero: a final tone now, and the card once the last throws have been scored. */
-function endDrill(): void {
+function endDrill(fullSec?: number): void {
+  // The round's length when its clock ran out, else how long it ran before a click ended it.
+  roundTotalSec = fullSec ?? (performance.now() - roundStartMs) / 1000;
   cancelDrill();
   audio.playEnd();
   drillEndTimer = setTimeout(showDrillSummary, drillGraceMs);
 }
+/** When the round (or untimed run) began, and how long it lasted: the card's time row. */
+let roundStartMs = 0;
+let roundTotalSec = 0;
 function showDrillSummary(): void {
   drillEndTimer = null;
   drillOver = true;
   const mode = scoreModeNow();
   const summary = summarize(stats);
-  const summaryRows = drillSummaryRows(summary, mode, videoCanvas.mirrored);
+  const summaryRows = drillSummaryRows(summary, mode, videoCanvas.mirrored, roundTotalSec);
   byId('drill-score', HTMLElement).textContent = summaryRows[0]?.[1] ?? '0';
   const rows = byId('drill-rows', HTMLElement);
   rows.replaceChildren();
@@ -579,6 +584,7 @@ function showDrillSummary(): void {
 }
 function beginDrill(): void {
   const seconds = drillSec();
+  roundStartMs = performance.now();
   if (seconds === 0) {
     untimedRun = true;
     return;
@@ -596,7 +602,7 @@ function beginDrill(): void {
     const state = drillClock.tick(nowMs);
     if (state === null) return;
     if (state.finished) {
-      endDrill();
+      endDrill(seconds);
       return;
     }
     timerEl.textContent = formatClock(state.secondsLeft);

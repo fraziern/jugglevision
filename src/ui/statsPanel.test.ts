@@ -136,7 +136,8 @@ describe('drillSummaryRows', () => {
     const points = drillSummaryRows(summary, 'points', false);
     expect(points[0]).toEqual(['points', '160']);
     expect(drillSummaryRows(summary, 'hits', false)[0]).toEqual(['hits', '2']);
-    const rest = Object.fromEntries(points.slice(1));
+    const rest = Object.fromEntries(drillSummaryRows(summary, 'points', false, 59.6).slice(1));
+    expect(rest['time']).toBe('1:00');
     expect(rest['throws']).toBe('3 (2 hit, 1 miss)');
     expect(rest['accuracy']).toBe('67%');
     expect(rest['best streak']).toBe('1');
