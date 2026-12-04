@@ -30,7 +30,7 @@ function scene(
 const green = { hueDeg: 120 };
 
 describe('findBlob', () => {
-  describe('skin-colored hues', () => {
+  describe('hues with a brightness floor', () => {
     const orange = { hueDeg: 16 };
     // A hand: orange-red like the ball, but dim (value 0.65), next to a bright orange-red ball.
     const img = scene(120, 100, [
@@ -42,9 +42,17 @@ describe('findBlob', () => {
       const blob = findBlob(img, orange, 36, 50, { windowRadiusPx: 14 });
       expect(blob === null || Math.abs(blob.xPx - 30) > 10).toBe(true);
     });
-    it('finds the dim blob when skinMinValue is 0', () => {
-      const blob = findBlob(img, orange, 36, 50, { skinMinValue: 0 });
+    it('finds the dim blob when brightMinValue is 0', () => {
+      const blob = findBlob(img, orange, 36, 50, { brightMinValue: 0 });
       expect(blob?.xPx).toBeCloseTo(30, 0);
+    });
+    it('applies to blue too: a dim blue-violet patch is not the ball', () => {
+      const img2 = scene(120, 100, [
+        [30, 50, 80, 60, 170], // glow on a shirt, value 0.67
+        [90, 50, 60, 100, 255], // ball glow
+      ]);
+      const blob = findBlob(img2, { hueDeg: 235 }, 36, 50, { windowRadiusPx: 14 });
+      expect(blob === null || Math.abs(blob.xPx - 30) > 10).toBe(true);
     });
     it('leaves pure red alone: its dim glow still counts', () => {
       const dimRed = scene(100, 100, [[50, 50, 170, 0, 0]]); // value 0.67

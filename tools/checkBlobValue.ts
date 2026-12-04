@@ -1,10 +1,10 @@
 /**
- * Does a higher minimum brightness for skin-colored hues (`skinMinValue`) stop the blob search from landing on skin (SPEC 3.9, A1's red
+ * Does a higher minimum brightness for some hues (`brightMinValue`) stop the blob search from landing on skin (SPEC 3.9, A1's red
  * ball: orange-red hue, the same as the juggler's hand)? Per class, for each `minValue`: the share
  * of searches that end more than 0.6 box widths from the detector's box center (a wrong blob), the
  * share that find nothing, and the median error of the rest. Starts are 0, 20 and 40 px off.
  *
- *   npx vite-node tools/checkBlobValue.ts -- <crops.json> [minValues=0.45,0.6,0.7,0.8]
+ *   npx vite-node tools/checkBlobValue.ts -- <crops.json> [minValues=0,0.6,0.7,0.8], RANGE=lo,hi sets the hue range tested (default 8,45)
  *
  * Crops: `python training/dump_roi_crops.py --clip _A1_ --every 3 --size 200`.
  */
@@ -15,6 +15,7 @@ const args = process.argv.slice(2).filter((a) => a !== '--');
 const [file, valuesArg] = args;
 if (file === undefined) throw new Error('usage: checkBlobValue.ts <crops.json> [minValues]');
 const minValues = (valuesArg ?? '0.45,0.6,0.7,0.8').split(',').map(Number);
+const range = (process.env.RANGE ?? '8,45').split(',').map(Number) as [number, number];
 interface Crop {
   cx: number;
   cy: number;
@@ -61,7 +62,11 @@ for (const minValue of minValues) {
           { hueDeg: hue.get(id) ?? c.hueDeg },
           c.cx + off * Math.cos(a),
           c.cy + off * Math.sin(a),
-          { skinMinValue: minValue, windowRadiusPx: Math.max(10, 0.6 * c.boxW) },
+          {
+            brightMinValue: minValue,
+            brightHueRangesDeg: [range],
+            windowRadiusPx: Math.max(10, 0.6 * c.boxW),
+          },
         );
         if (blob === null) none++;
         else {

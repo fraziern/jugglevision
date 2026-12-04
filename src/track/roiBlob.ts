@@ -32,12 +32,13 @@ export interface BlobOptions {
   /** Pixels below this value (background) don't count. Default 0.45. */
   minValue?: number;
   /**
-   * Minimum value for a track whose hue is in `skinHueRangeDeg` (default 8–45°, orange-red): skin
-   * has that hue too, at value 0.45–0.65, while an LED ball’s core is above 0.9. Default 0.8.
-   * Pure red (near 0°) is dimmer and is left alone. 0 turns it off.
+   * Minimum value for a track whose hue is in one of `brightHueRangesDeg` (default 8–45° and
+   * 190–260°). Orange-red is skin’s hue (value 0.45–0.65 against an LED core above 0.9); blue is the
+   * ball’s own glow cast on a shirt or wall, dimmer than the ball. Pure red and green are left alone
+   * (their balls are dimmer). Default 0.8; 0 turns it off.
    */
-  skinMinValue?: number;
-  skinHueRangeDeg?: readonly [number, number];
+  brightMinValue?: number;
+  brightHueRangesDeg?: readonly (readonly [number, number])[];
   /** Pixels at least this bright and not saturated are the white-hot core. Default 0.9. */
   whiteMinValue?: number;
   /** Fewest pixels of the track's color for a result (the white core alone is not a ball). Default 6. */
@@ -67,12 +68,14 @@ export function findBlob(
 ): Blob | null {
   const tolDeg = opts.hueToleranceDeg ?? 20;
   const minS = opts.minSaturation ?? 0.35;
-  const [skinLo, skinHi] = opts.skinHueRangeDeg ?? [8, 45];
   const hueMod = ((color.hueDeg % 360) + 360) % 360;
-  const minV =
-    hueMod >= skinLo && hueMod <= skinHi
-      ? Math.max(opts.minValue ?? 0.45, opts.skinMinValue ?? 0.8)
-      : (opts.minValue ?? 0.45);
+  const ranges = opts.brightHueRangesDeg ?? [
+    [8, 45],
+    [190, 260],
+  ];
+  const minV = ranges.some(([lo, hi]) => hueMod >= lo && hueMod <= hi)
+    ? Math.max(opts.minValue ?? 0.45, opts.brightMinValue ?? 0.8)
+    : (opts.minValue ?? 0.45);
   const minPixels = opts.minPixels ?? 6;
   const whiteMin = (opts.whiteMinValue ?? 0.9) * 255;
   const windowPx = opts.windowRadiusPx ?? 14;
