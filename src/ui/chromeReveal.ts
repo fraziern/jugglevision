@@ -29,7 +29,10 @@ export class ChromeReveal {
     window.addEventListener('pointermove', (e) => {
       if (e.buttons === 0) poke();
     });
-    window.addEventListener('keydown', poke);
+    // Only Tab brings the controls up (a keyboard user's way in); other keys, like H, leave them be.
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab') poke();
+    });
     // A press on the canvas starts a drag: keep the cursor from vanishing under it.
     window.addEventListener('pointerdown', poke);
     for (const el of [drawer, transport]) {
