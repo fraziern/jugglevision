@@ -7,7 +7,10 @@
  * - Files are served from the cache first, except page loads: those try the network first (so an
  *   update is seen as soon as you are online) and fall back to the cached page offline.
  * - A new build installs alongside the old one and takes over only when every tab of the old one
- *   is closed, so a page never gets new files under its old scripts. The old cache is deleted then.
+ *   is closed, and then the old cache is deleted. (Until then a page load online can already fetch
+ *   the new page and its new files from the network; they are cached under the old name.)
+ * - The install fetches around the browser's HTTP cache, so a host's max-age cannot put an old file
+ *   into the new cache. If any file fails, the install fails and the old version stays.
  * - Only same-site GET requests are handled; nothing is sent anywhere else, and video never
  *   goes through it (clips are opened from disk, the camera is a stream).
  */
@@ -47,7 +50,11 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
-      .then((cache) => cache.addAll(PRECACHE.map((path) => new URL(path, SCOPE).href))),
+      .then((cache) =>
+        cache.addAll(
+          PRECACHE.map((path) => new Request(new URL(path, SCOPE).href, { cache: 'reload' })),
+        ),
+      ),
   );
 });
 
@@ -62,7 +69,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-async function answer(request) {
+async function answer(request, event) {
   const cache = await caches.open(CACHE);
   if (request.mode === 'navigate') {
     try {
@@ -74,7 +81,10 @@ async function answer(request) {
   const hit = await cache.match(request, { ignoreSearch: true });
   if (hit) return hit;
   const response = await fetch(request);
-  if (response.status === 200) void cache.put(request, response.clone());
+  if (response.status === 200) {
+    // Kept alive until written; a full quota only means this file is fetched again next time.
+    event.waitUntil(cache.put(request, response.clone()).catch(() => undefined));
+  }
   return response;
 }
 
@@ -82,17 +92,20 @@ self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET' || request.headers.has('range')) return;
   if (!request.url.startsWith(SCOPE)) return; // other sites, and other apps on this host
-  event.respondWith(answer(request));
+  event.respondWith(answer(request, event));
 });
 `;
 }
 
-/** A short name for a build: the same files of the same sizes give the same version. */
-export function buildVersion(entries: readonly (readonly [string, number])[]): string {
-  let hash = 2166136261; // FNV-1a over "path:size" lines, sorted
+/**
+ * A short name for a build from each file's path and content digest: the same files give the same
+ * version, and any changed byte (a retrained model of the same size) gives a new one.
+ */
+export function buildVersion(entries: readonly (readonly [string, string])[]): string {
+  let hash = 2166136261; // FNV-1a over "path:digest" lines, sorted
   const text = [...entries]
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([path, size]) => `${path}:${String(size)}`)
+    .map(([path, digest]) => `${path}:${digest}`)
     .join('\n');
   for (let i = 0; i < text.length; i++) {
     hash = Math.imul(hash ^ text.charCodeAt(i), 16777619) >>> 0;

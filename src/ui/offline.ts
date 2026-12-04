@@ -5,18 +5,26 @@
  */
 export function registerOfflineSupport(onReady: () => void): void {
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
-  const controlled = navigator.serviceWorker.controller !== null; // an update, not a first install
-  navigator.serviceWorker
-    .register(`${import.meta.env.BASE_URL}sw.js`)
-    .then((registration) => {
-      registration.addEventListener('updatefound', () => {
-        const worker = registration.installing;
-        worker?.addEventListener('statechange', () => {
-          if (worker.state === 'installed' && !controlled) onReady();
+  // After the page has loaded, so caching 40 MB does not compete with loading the model.
+  window.addEventListener(
+    'load',
+    () => {
+      navigator.serviceWorker
+        .register(`${import.meta.env.BASE_URL}sw.js`)
+        .then((registration) => {
+          // Already installed (even if this load bypassed it): a new version is an update, not news.
+          const firstInstall = registration.active === null;
+          registration.addEventListener('updatefound', () => {
+            const worker = registration.installing;
+            worker?.addEventListener('statechange', () => {
+              if (worker.state === 'installed' && firstInstall) onReady();
+            });
+          });
+        })
+        .catch(() => {
+          // No service worker (blocked, private mode, no HTTPS): the app just needs the network.
         });
-      });
-    })
-    .catch(() => {
-      // No service worker (blocked, private mode, no HTTPS): the app just needs the network.
-    });
+    },
+    { once: true },
+  );
 }

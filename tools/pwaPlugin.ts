@@ -2,17 +2,22 @@
  * Writes `sw.js` into the build output (SPEC 5.7), after Vite has copied `public/` and emitted the
  * bundle, so its list covers every file. Build only: the dev server has no service worker.
  */
-import { readdirSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Plugin } from 'vite';
 import { buildVersion, precacheList, renderServiceWorker } from './serviceWorker.ts';
 
-function listFiles(dir: string, prefix = ''): [string, number][] {
-  const out: [string, number][] = [];
+/** Every file under `dir` with a digest of its content (the build version follows it). */
+function listFiles(dir: string, prefix = ''): [string, string][] {
+  const out: [string, string][] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const rel = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
     if (entry.isDirectory()) out.push(...listFiles(path.join(dir, entry.name), rel));
-    else out.push([rel, statSync(path.join(dir, entry.name)).size]);
+    else {
+      const bytes = readFileSync(path.join(dir, entry.name));
+      out.push([rel, createHash('sha1').update(bytes).digest('hex')]);
+    }
   }
   return out;
 }

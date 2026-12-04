@@ -33,27 +33,27 @@ describe('precacheList', () => {
 });
 
 describe('buildVersion', () => {
-  it('is stable for the same files and changes with a name or a size', () => {
+  it('is stable for the same files and changes with a name or any content', () => {
     const a = buildVersion([
-      ['a.js', 1],
-      ['b.js', 2],
+      ['a.js', 'x1'],
+      ['b.js', 'x2'],
     ]);
     expect(
       buildVersion([
-        ['b.js', 2],
-        ['a.js', 1],
+        ['b.js', 'x2'],
+        ['a.js', 'x1'],
       ]),
     ).toBe(a);
     expect(
       buildVersion([
-        ['a.js', 1],
-        ['b.js', 3],
+        ['a.js', 'x1'],
+        ['b.js', 'x3'],
       ]),
     ).not.toBe(a);
     expect(
       buildVersion([
-        ['a.js', 1],
-        ['c.js', 2],
+        ['a.js', 'x1'],
+        ['c.js', 'x2'],
       ]),
     ).not.toBe(a);
     expect(a).toMatch(/^[0-9a-f]{8}$/);
