@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HitResult } from '../game/hits';
 import { addResult, emptyStats, summarize } from '../game/stats';
-import { formatRows, scoreboardText, screenSide, statsRows } from './statsPanel';
+import { drillSummaryRows, formatRows, scoreboardText, screenSide, statsRows } from './statsPanel';
 
 const peak = {
   trackId: 1,
@@ -120,5 +120,31 @@ describe('scoreboardText', () => {
       breakout: 'L 0 · R 0',
       detail: '',
     });
+  });
+});
+
+describe('drillSummaryRows', () => {
+  const summary = summarize(
+    [
+      result('left', true, 100, -4),
+      result('right', false, 0, 30),
+      result('left', true, 60, 6),
+    ].reduce(addResult, emptyStats()),
+  );
+
+  it('leads with the score by the mode, then the round numbers', () => {
+    const points = drillSummaryRows(summary, 'points', false);
+    expect(points[0]).toEqual(['points', '160']);
+    expect(drillSummaryRows(summary, 'hits', false)[0]).toEqual(['hits', '2']);
+    const rest = Object.fromEntries(points.slice(1));
+    expect(rest['throws']).toBe('3 (2 hit, 1 miss)');
+    expect(rest['accuracy']).toBe('67%');
+    expect(rest['best streak']).toBe('1');
+  });
+
+  it('puts the circles as drawn on screen', () => {
+    const plain = Object.fromEntries(drillSummaryRows(summary, 'points', false));
+    const mirrored = Object.fromEntries(drillSummaryRows(summary, 'points', true));
+    expect(plain['left circle']).toBe(mirrored['right circle']);
   });
 });

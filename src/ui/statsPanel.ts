@@ -61,6 +61,24 @@ export function scoreboardText(
   };
 }
 
+/** The end-of-round card (SPEC 5.4): the score by the chosen mode, then the round's numbers. */
+export function drillSummaryRows(
+  summary: StatsSummary,
+  mode: ScoreMode,
+  mirrored: boolean,
+): [string, string][] {
+  const board = scoreboardText(summary, mode, mirrored);
+  const rows = Object.fromEntries(statsRows(summary, mirrored));
+  return [
+    [mode === 'hits' ? 'hits' : 'points', String(board.value)],
+    ['throws', rows['throws'] ?? '–'],
+    ['accuracy', rows['accuracy'] ?? '–'],
+    ['best streak', String(summary.bestStreak)],
+    ['left circle', rows['left circle'] ?? '–'],
+    ['right circle', rows['right circle'] ?? '–'],
+  ];
+}
+
 /** Aligned "label  value" lines, as the HUD writes them. */
 export function formatRows(rows: readonly (readonly [string, string])[]): string {
   const width = Math.max(0, ...rows.map(([label]) => label.length));

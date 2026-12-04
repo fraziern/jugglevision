@@ -3,6 +3,7 @@
  * reads and writes the text. Everything is in unmirrored video pixels or fractions of the box, as
  * elsewhere; the box also records the frame it was drawn on, so another frame size scales it.
  */
+import { defaultDrillSec, parseDrillSec } from './drill';
 import { isScoreMode, type ScoreMode } from './stats';
 import type { PatternBox } from './patternBox';
 import { clampFadeSec, defaultFadeSec } from './practice';
@@ -43,6 +44,8 @@ export interface Settings {
   difficulty: PresetId;
   /** Each preset's radius, in box widths: set with the slider, remembered. */
   presetRadii: PresetRadii;
+  /** The timed drill's length in seconds, 0 for none (SPEC 5.4). */
+  drillSec: number;
   /** What the big score counts (SPEC 6.4). */
   scoreMode: ScoreMode;
   /** The tracker HUD is shown (SPEC 6.2). */
@@ -61,6 +64,7 @@ export const defaultSettings: Settings = {
   target: null,
   difficulty: defaultPreset,
   presetRadii: defaultPresetRadii,
+  drillSec: defaultDrillSec,
   scoreMode: 'points',
   hudVisible: false,
   trailFadeSec: defaultFadeSec,
@@ -121,6 +125,7 @@ export function parseSettings(text: string | null): Settings {
           ? { medium: clampPresetRadius(raw.radiusFrac, defaultPresetRadii.medium) }
           : null),
     ),
+    drillSec: parseDrillSec(raw.drillSec),
     scoreMode: isScoreMode(raw.scoreMode) ? raw.scoreMode : defaultSettings.scoreMode,
     hudVisible: raw.hudVisible === true,
     trailFadeSec: finite(raw.trailFadeSec) ? clampFadeSec(raw.trailFadeSec) : defaultFadeSec,

@@ -170,6 +170,71 @@ body {
   color: rgb(255 255 255 / 72%);
 }
 
+/* The end-of-round card. */
+.drill-summary {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  min-width: min(22rem, calc(100% - 32px));
+  padding: 24px 28px;
+  border-radius: var(--radius);
+  background: var(--surface-solid);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  text-align: center;
+}
+
+.drill-summary h2 {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.drill-score-label {
+  margin: 4px 0 16px;
+  color: var(--muted);
+}
+
+.drill-score {
+  margin: 6px 0 0;
+  font-size: 5rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.drill-rows {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: space-between;
+  gap: 6px 24px;
+  margin: 0 0 18px;
+  font-size: 0.875rem;
+  text-align: left;
+}
+
+.drill-rows dt {
+  color: var(--muted);
+}
+
+.drill-rows dd {
+  margin: 0;
+  text-align: right;
+}
+
+.drill-summary .buttons {
+  justify-content: center;
+}
+
+.timer.low {
+  color: var(--accent);
+}
+
 /* Shown while practice mode is on: unscored throws must not be mistaken for a run. */
 .practice-label {
   position: absolute;

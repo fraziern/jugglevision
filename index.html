@@ -17,6 +17,22 @@
       </div>
       <div id="practice-label" class="practice-label" hidden>Practice Mode</div>
       <div id="timer" class="timer mono" hidden></div>
+      <div
+        id="drill-summary"
+        class="drill-summary"
+        role="dialog"
+        aria-label="Round complete"
+        hidden
+      >
+        <h2>Round complete</h2>
+        <div id="drill-score" class="drill-score"></div>
+        <div id="drill-score-label" class="drill-score-label"></div>
+        <dl id="drill-rows" class="drill-rows mono"></dl>
+        <div class="buttons">
+          <button id="drill-again" type="button" class="primary">Again</button>
+          <button id="drill-close" type="button">Close</button>
+        </div>
+      </div>
       <div id="stage-message" class="stage-message">
         <p id="stage-message-text">Open a juggling clip or drop a video file here.</p>
         <p id="stage-hint" class="stage-hint">Move the mouse for settings.</p>
@@ -126,6 +142,10 @@
             Start
           </button>
         </div>
+        <label class="row" title="Start runs a timed round of this length, then shows a summary">
+          <span>Round</span>
+          <select id="drill-select"></select>
+        </label>
         <p id="practice-status" class="status muted"></p>
       </section>
 

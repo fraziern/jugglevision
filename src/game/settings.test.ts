@@ -11,6 +11,7 @@ const full: Settings = {
   target: { xFrac: 0.6, yFrac: 0.1 },
   difficulty: 'hard',
   presetRadii: { easy: 0.2, medium: 0.12, hard: 0.05 },
+  drillSec: 90,
   scoreMode: 'hits',
   hudVisible: true,
   trailFadeSec: 45,
@@ -98,6 +99,15 @@ describe('settings', () => {
     expect(parseSettings(JSON.stringify(legacy(9))).presetRadii.medium).toBe(0.25);
     expect(parseSettings(JSON.stringify(legacy('x'))).presetRadii.medium).toBe(0.1);
     expect(parseSettings(JSON.stringify(legacy(null))).presetRadii.medium).toBe(0.1);
+  });
+
+  it('keeps a drill length on offer and defaults to 60 s otherwise', () => {
+    expect(parseSettings(serializeSettings(full)).drillSec).toBe(90);
+    expect(parseSettings(JSON.stringify({ ...full, drillSec: 45 })).drillSec).toBe(60);
+    expect(parseSettings(JSON.stringify({ ...full, drillSec: 0 })).drillSec).toBe(0);
+    const old: Record<string, unknown> = { ...full };
+    delete old.drillSec;
+    expect(parseSettings(JSON.stringify(old)).drillSec).toBe(60);
   });
 
   it('takes an unknown or missing score mode as points', () => {

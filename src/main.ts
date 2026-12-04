@@ -34,13 +34,20 @@ import {
   presetLabels,
   type PresetId,
 } from './game/presets';
+import { drillLabel, drillLengthsSec, formatClock, parseDrillSec } from './game/drill';
 import { ChromeReveal } from './ui/chromeReveal';
 import { Toast } from './ui/toast';
 import { drawApexMarks, drawCountdown } from './ui/practiceOverlay';
 import { AudioFeedback } from './ui/audioFeedback';
 import { drawFeedback } from './ui/feedbackOverlay';
 import { addResult, emptyStats, isScoreMode, summarize, type ScoreMode } from './game/stats';
-import { formatRows, scoreboardText, screenSide, statsRows } from './ui/statsPanel';
+import {
+  drillSummaryRows,
+  formatRows,
+  scoreboardText,
+  screenSide,
+  statsRows,
+} from './ui/statsPanel';
 import { downloadTextFile } from './ui/downloadFile';
 import { TrackLog } from './track/trackLog';
 import { LiveErrorMeter } from './track/liveError';
@@ -341,6 +348,7 @@ function currentSettings(): Settings {
   return {
     version: settingsVersion,
     mirror: mirrorToggle.checked,
+    drillSec: drillSec(),
     scoreMode: scoreModeNow(),
     hudVisible: hudToggle.checked,
     source: lastSourceKind,
@@ -459,6 +467,78 @@ function stopCountdown(): void {
   countdownTimer = null;
   startButton.disabled = false;
 }
+// The timed drill (SPEC 5.4): after the Start countdown, a round of the chosen length.
+const drillSelect = byId('drill-select', HTMLSelectElement);
+for (const s of drillLengthsSec) drillSelect.add(new Option(drillLabel(s), String(s)));
+drillSelect.value = String(saved.drillSec);
+const drillSec = (): number => parseDrillSec(Number(drillSelect.value));
+drillSelect.addEventListener('change', persistSoon);
+const drillClock = new Countdown();
+let drillTimerId: ReturnType<typeof setInterval> | null = null;
+/** The round is over and its summary is up: throws are not scored until it is closed. */
+let drillOver = false;
+const timerEl = byId('timer', HTMLElement);
+const drillSummaryEl = byId('drill-summary', HTMLElement);
+/** Ends the clock and clears the timer and the summary, without scoring. */
+function cancelDrill(): void {
+  drillClock.cancel();
+  if (drillTimerId !== null) clearInterval(drillTimerId);
+  drillTimerId = null;
+  drillOver = false;
+  timerEl.hidden = true;
+  timerEl.classList.remove('low');
+  drillSummaryEl.hidden = true;
+}
+function endDrill(): void {
+  cancelDrill();
+  drillOver = true;
+  audio.playTick(true);
+  const mode = scoreModeNow();
+  const summary = summarize(stats);
+  byId('drill-score', HTMLElement).textContent = String(
+    scoreboardText(summary, mode, videoCanvas.mirrored).value,
+  );
+  const rows = byId('drill-rows', HTMLElement);
+  rows.replaceChildren();
+  for (const [label, value] of drillSummaryRows(summary, mode, videoCanvas.mirrored).slice(1)) {
+    const dt = document.createElement('dt');
+    dt.textContent = label;
+    const dd = document.createElement('dd');
+    dd.textContent = value;
+    rows.append(dt, dd);
+  }
+  byId('drill-score-label', HTMLElement).textContent =
+    drillSummaryRows(summary, mode, videoCanvas.mirrored)[0]?.[0] ?? '';
+  drillSummaryEl.hidden = false;
+  videoCanvas.draw();
+}
+function beginDrill(): void {
+  const seconds = drillSec();
+  if (seconds === 0) return;
+  drillClock.start(performance.now(), seconds);
+  const step = (): void => {
+    const state = drillClock.tick(performance.now());
+    if (state === null) return;
+    if (state.finished) {
+      endDrill();
+      return;
+    }
+    timerEl.textContent = formatClock(state.secondsLeft);
+    timerEl.hidden = false;
+    timerEl.classList.toggle('low', state.secondsLeft <= 10);
+    if (state.changed && state.secondsLeft <= 3) audio.playTick(false);
+  };
+  step();
+  drillTimerId = setInterval(step, 100);
+}
+byId('drill-again', HTMLButtonElement).addEventListener('click', () => {
+  cancelDrill();
+  startScoring();
+});
+byId('drill-close', HTMLButtonElement).addEventListener('click', () => {
+  cancelDrill();
+  resetStats();
+});
 const practiceLabel = byId('practice-label', HTMLElement);
 /** The large "Practice Mode" label on the stage, shown while practice is on. */
 function showPracticeLabel(): void {
@@ -466,6 +546,7 @@ function showPracticeLabel(): void {
 }
 practiceToggle.addEventListener('change', () => {
   showPracticeLabel();
+  if (practiceToggle.checked) cancelDrill(); // moving the setup ends a round
   if (!practiceToggle.checked) {
     stopCountdown();
     practiceMarks.clear();
@@ -504,6 +585,7 @@ function startScoring(): void {
     say('Draw a pattern box first');
     return;
   }
+  cancelDrill(); // a new start replaces a round in progress
   audio.unlock();
   // Scoring needs the targets shown and the box not being edited.
   boxToggle.checked = false;
@@ -525,6 +607,7 @@ function startScoring(): void {
       resetPeakCounts();
       say('Scoring');
       audio.playTick(true);
+      beginDrill();
     } else {
       countdownLeft = state.secondsLeft;
       practiceStatus.textContent = `Starting in ${String(state.secondsLeft)}…`;
@@ -713,7 +796,7 @@ scheduler.onFrame((frame) => {
 function scorePeaks(tSec: number): { tSec: number }[] {
   const peaks = peakDetector.update(tSec, tracker.tracks, tracker.gravityPxPerS2);
   const pair = targets.circles;
-  const scoring = pair !== null && targetsToggle.checked && !boxToggle.checked;
+  const scoring = pair !== null && targetsToggle.checked && !boxToggle.checked && !drillOver;
   const scored: { tSec: number }[] = [];
   for (const peak of peaks) {
     if (practiceToggle.checked) {
@@ -873,6 +956,7 @@ function deactivate(): void {
   feedback.clear();
   practiceMarks.clear(); // another source has its own media-time base
   stopCountdown();
+  cancelDrill();
   practiceStatus.textContent = '';
   peakLatencyMs.reset();
   lastResultText = '–';
