@@ -481,6 +481,10 @@ let drillEndTimer: ReturnType<typeof setTimeout> | null = null;
 let drillLastStepMs = 0;
 /** Throws are scored this long after the clock hits zero: a peak is found a little after its apex. */
 const drillGraceMs = 400;
+/** One beep a second from this many seconds left. */
+const drillBeepFromSec = 5;
+/** An untimed run is on: a click on the video stops it (and shows the card). */
+let untimedRun = false;
 const timerEl = byId('timer', HTMLElement);
 const drillSummaryEl = byId('drill-summary', HTMLElement);
 /** Ends the clock and clears the timer and the summary, without scoring. */
@@ -491,6 +495,7 @@ function cancelDrill(): void {
   if (drillTimerId !== null) clearInterval(drillTimerId);
   drillTimerId = null;
   drillOver = false;
+  untimedRun = false;
   timerEl.hidden = true;
   timerEl.classList.remove('low');
   drillSummaryEl.hidden = true;
@@ -498,7 +503,7 @@ function cancelDrill(): void {
 /** The clock hit zero: a final tone now, and the card once the last throws have been scored. */
 function endDrill(): void {
   cancelDrill();
-  audio.playTick(true);
+  audio.playEnd();
   drillEndTimer = setTimeout(showDrillSummary, drillGraceMs);
 }
 function showDrillSummary(): void {
@@ -524,7 +529,10 @@ function showDrillSummary(): void {
 }
 function beginDrill(): void {
   const seconds = drillSec();
-  if (seconds === 0) return;
+  if (seconds === 0) {
+    untimedRun = true;
+    return;
+  }
   drillClock.start(performance.now(), seconds);
   drillLastStepMs = performance.now();
   const step = (): void => {
@@ -543,7 +551,7 @@ function beginDrill(): void {
     timerEl.textContent = formatClock(state.secondsLeft);
     timerEl.hidden = false;
     timerEl.classList.toggle('low', state.secondsLeft <= 10);
-    if (state.changed && state.secondsLeft <= 3) audio.playTick(false);
+    if (state.changed && state.secondsLeft <= drillBeepFromSec) audio.playTick(false);
   };
   step();
   drillTimerId = setInterval(step, 100);
@@ -673,7 +681,10 @@ canvas.addEventListener('pointerup', (e) => {
   const click = press !== null && !press.moved && e.button === 0;
   press = null;
   // Practice or not: a click starts a run, unless one is starting or a timed round is on.
-  if (click && !boxToggle.checked && !drillClock.running) startScoring();
+  if (!click || boxToggle.checked || drillClock.running) return;
+  if (untimedRun)
+    endDrill(); // an untimed run: the click stops it
+  else startScoring();
 });
 canvas.addEventListener('pointercancel', () => {
   press = null;

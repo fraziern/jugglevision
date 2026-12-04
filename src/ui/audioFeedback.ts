@@ -35,7 +35,12 @@ export class AudioFeedback {
     this.blip(final ? 1320 : 660);
   }
 
-  private blip(frequencyHz: number): void {
+  /** The long beep that ends a round (SPEC 5.4). */
+  playEnd(): void {
+    this.blip(1320, 0.9);
+  }
+
+  private blip(frequencyHz: number, durationSec = toneSec): void {
     const ctx = this.ctx;
     if (!this.enabled || ctx?.state !== 'running') return;
     const now = ctx.currentTime;
@@ -46,9 +51,9 @@ export class AudioFeedback {
     // A quick attack and a decay, so it is a blip and not a click.
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.exponentialRampToValueAtTime(0.25, now + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + toneSec);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
     osc.connect(gain).connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + toneSec + 0.02);
+    osc.stop(now + durationSec + 0.02);
   }
 }
