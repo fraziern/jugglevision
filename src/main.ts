@@ -743,7 +743,7 @@ canvas.addEventListener('pointercancel', () => {
 });
 // Last, so the feedback is drawn over the targets.
 videoCanvas.addOverlay((ctx, view) => {
-  drawFeedback(ctx, view, feedback.active(lastFrameSec));
+  drawFeedback(ctx, view, feedback.active(lastFrameSec), ringAlphaNow());
 });
 
 audio.enabled = byId('sound-toggle', HTMLInputElement).checked;

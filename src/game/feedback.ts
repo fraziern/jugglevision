@@ -12,6 +12,8 @@ import type { HitResult, Side } from './hits';
 /** How long the target flash, the score popup and the miss marker last. */
 export const flashSec = 0.5;
 export const popupSec = 1.2;
+/** How long a hit pops the target's center dot (during a round, when the circles are faded out). */
+export const pulseSec = 0.35;
 export const missMarkerSec = 2;
 /** The longest any feedback lasts; older entries are dropped. */
 const maxLifeSec = Math.max(flashSec, popupSec, missMarkerSec);
@@ -40,6 +42,12 @@ export interface ActiveFeedback {
 }
 
 /** 1 at the start, falling linearly to 0 at `lifeSec`, and 0 outside [0, lifeSec]. */
+/** Extra size of the center dot's pop (0 = none) at an age: swells to `peak` at the middle, then settles. */
+export function pulseBump(ageSec: number, peak = 1.5): number {
+  if (!(ageSec >= 0) || ageSec >= pulseSec) return 0;
+  return peak * Math.sin((Math.PI * ageSec) / pulseSec);
+}
+
 export function fadeAlpha(ageSec: number, lifeSec: number): number {
   if (!(lifeSec > 0) || !(ageSec >= 0) || ageSec >= lifeSec) return 0;
   return 1 - ageSec / lifeSec;

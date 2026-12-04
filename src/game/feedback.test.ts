@@ -6,6 +6,8 @@ import {
   flashSec,
   missMarkerSec,
   popupSec,
+  pulseBump,
+  pulseSec,
   toneFrequencyHz,
 } from './feedback';
 import type { HitResult } from './hits';
@@ -44,6 +46,17 @@ describe('fadeAlpha', () => {
     expect(fadeAlpha(-0.1, 2)).toBe(0);
     expect(fadeAlpha(Number.NaN, 2)).toBe(0);
     expect(fadeAlpha(0.5, 0)).toBe(0);
+  });
+});
+
+describe('pulseBump', () => {
+  it('swells to the peak at the middle and is 0 at the ends and outside', () => {
+    expect(pulseBump(0)).toBeCloseTo(0);
+    expect(pulseBump(pulseSec / 2, 2)).toBeCloseTo(2);
+    expect(pulseBump(pulseSec)).toBe(0);
+    expect(pulseBump(pulseSec + 1)).toBe(0);
+    expect(pulseBump(-0.1)).toBe(0);
+    expect(pulseBump(Number.NaN)).toBe(0);
   });
 });
 
