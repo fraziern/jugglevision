@@ -4,6 +4,7 @@
  * elsewhere; the box also records the frame it was drawn on, so another frame size scales it.
  */
 import type { PatternBox } from './patternBox';
+import { clampFadeSec, defaultFadeSec } from './practice';
 import { maxRadiusFrac, minRadiusFrac, defaultRadiusFrac } from './targets';
 
 export const settingsVersion = 1;
@@ -30,6 +31,8 @@ export interface Settings {
   /** The target (`Target` without the radius): half-box widths from the center line, box heights from the top. Null while it was never made or moved (the default is then rebuilt from the box). */
   target: { xFrac: number; yFrac: number } | null;
   radiusFrac: number;
+  /** How long a practice dot stays, in seconds (SPEC 5.2). */
+  trailFadeSec: number;
 }
 
 export const defaultSettings: Settings = {
@@ -41,6 +44,7 @@ export const defaultSettings: Settings = {
   box: null,
   target: null,
   radiusFrac: defaultRadiusFrac,
+  trailFadeSec: defaultFadeSec,
 };
 
 export function serializeSettings(settings: Settings): string {
@@ -93,5 +97,6 @@ export function parseSettings(text: string | null): Settings {
     radiusFrac: finite(raw.radiusFrac)
       ? Math.min(maxRadiusFrac, Math.max(minRadiusFrac, raw.radiusFrac))
       : defaultRadiusFrac,
+    trailFadeSec: finite(raw.trailFadeSec) ? clampFadeSec(raw.trailFadeSec) : defaultFadeSec,
   };
 }

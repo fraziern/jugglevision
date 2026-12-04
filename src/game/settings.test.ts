@@ -10,6 +10,7 @@ const full: Settings = {
   box: { x1: 100, y1: 50, x2: 900, y2: 600, frameWidthPx: 1280, frameHeightPx: 720 },
   target: { xFrac: 0.6, yFrac: 0.1 },
   radiusFrac: 0.15,
+  trailFadeSec: 45,
 };
 
 describe('settings', () => {
@@ -63,6 +64,12 @@ describe('settings', () => {
 
   it('keeps a saved target when there is no box', () => {
     expect(parseSettings(serializeSettings({ ...full, box: null })).target).toEqual(full.target);
+  });
+
+  it('keeps the trail fade in range', () => {
+    expect(parseSettings(JSON.stringify({ ...full, trailFadeSec: 1 })).trailFadeSec).toBe(5);
+    expect(parseSettings(JSON.stringify({ ...full, trailFadeSec: 999 })).trailFadeSec).toBe(120);
+    expect(parseSettings(JSON.stringify({ ...full, trailFadeSec: 'x' })).trailFadeSec).toBe(30);
   });
 
   it('keeps the radius in the slider range and takes an unknown source as none', () => {

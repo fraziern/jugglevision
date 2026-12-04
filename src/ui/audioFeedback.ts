@@ -27,13 +27,22 @@ export class AudioFeedback {
 
   /** A short tone whose pitch rises with the score. */
   playHit(score: number): void {
+    this.blip(toneFrequencyHz(score));
+  }
+
+  /** A countdown beep: a plain one each second, a higher one when the countdown ends (SPEC 5.2). */
+  playTick(final: boolean): void {
+    this.blip(final ? 1320 : 660);
+  }
+
+  private blip(frequencyHz: number): void {
     const ctx = this.ctx;
     if (!this.enabled || ctx?.state !== 'running') return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.value = toneFrequencyHz(score);
+    osc.frequency.value = frequencyHz;
     // A quick attack and a decay, so it is a blip and not a click.
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.exponentialRampToValueAtTime(0.25, now + 0.01);

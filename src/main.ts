@@ -20,6 +20,14 @@ import { drawTargets } from './ui/targetOverlay';
 import { PeakDetector, peakOptionsForFrame } from './track/peakDetector';
 import { evaluatePeak } from './game/hits';
 import { FeedbackLog } from './game/feedback';
+import {
+  ApexMarks,
+  Countdown,
+  clampFadeSec,
+  minMarksForSuggestion,
+  suggestTarget,
+} from './game/practice';
+import { drawApexMarks, drawCountdown } from './ui/practiceOverlay';
 import { AudioFeedback } from './ui/audioFeedback';
 import { drawFeedback } from './ui/feedbackOverlay';
 import { addResult, emptyStats, summarize } from './game/stats';
@@ -272,6 +280,7 @@ function currentSettings(): Settings {
         : { ...box, frameWidthPx: frame.widthPx, frameHeightPx: frame.heightPx },
     target: targets.place,
     radiusFrac: targets.radiusFrac,
+    trailFadeSec,
   };
 }
 /** Saves the setup shortly after the last change: a drag changes it every pointer move. */
@@ -316,6 +325,98 @@ videoCanvas.addOverlay((ctx, view) => {
   if (targetsToggle.checked && pair !== null) {
     drawTargets(ctx, view, pair, !boxToggle.checked);
   }
+});
+// Practice mode (SPEC 5.2): apex dots that fade, and the countdown to scoring.
+const practiceToggle = byId('practice-toggle', HTMLInputElement);
+const fadeSlider = byId('fade-slider', HTMLInputElement);
+const fadeLabel = byId('fade-label', HTMLSpanElement);
+const practiceStatus = byId('practice-status', HTMLSpanElement);
+const startButton = byId('start-button', HTMLButtonElement);
+const practiceMarks = new ApexMarks();
+const countdown = new Countdown();
+let countdownTimer: ReturnType<typeof setInterval> | null = null;
+let countdownLeft = 0;
+let trailFadeSec = clampFadeSec(saved.trailFadeSec);
+fadeSlider.value = String(trailFadeSec);
+fadeLabel.textContent = `${String(trailFadeSec)} s`;
+fadeSlider.addEventListener('input', () => {
+  trailFadeSec = clampFadeSec(Number(fadeSlider.value));
+  fadeLabel.textContent = `${String(trailFadeSec)} s`;
+  videoCanvas.draw();
+  persistSoon();
+});
+videoCanvas.addOverlay((ctx, view) => {
+  if (practiceToggle.checked) {
+    drawApexMarks(ctx, view, practiceMarks.active(lastFrameSec, trailFadeSec));
+  }
+  if (countdown.running && countdownLeft > 0) drawCountdown(ctx, view, countdownLeft);
+});
+function stopCountdown(): void {
+  countdown.cancel();
+  countdownLeft = 0;
+  if (countdownTimer !== null) clearInterval(countdownTimer);
+  countdownTimer = null;
+  startButton.disabled = false;
+}
+practiceToggle.addEventListener('change', () => {
+  if (!practiceToggle.checked) {
+    stopCountdown();
+    practiceMarks.clear();
+  }
+  practiceStatus.textContent = practiceToggle.checked ? 'Throw a few, then Suggest targets' : '';
+  videoCanvas.draw();
+});
+byId('suggest-button', HTMLButtonElement).addEventListener('click', () => {
+  const box = patternBox.box;
+  const marks = practiceMarks.active(lastFrameSec, trailFadeSec);
+  const place = box === null ? null : suggestTarget(box, marks);
+  if (place === null) {
+    practiceStatus.textContent =
+      box === null
+        ? 'Draw a pattern box first'
+        : `Need ${String(minMarksForSuggestion)}+ practice throws (${String(marks.length)} so far)`;
+    return;
+  }
+  targets.setTarget(place);
+  targetsToggle.checked = true;
+  updateEditing();
+  practiceStatus.textContent = `Targets set from ${String(marks.length)} throws`;
+  persistSoon();
+  videoCanvas.draw();
+});
+startButton.addEventListener('click', () => {
+  if (patternBox.box === null) {
+    practiceStatus.textContent = 'Draw a pattern box first';
+    return;
+  }
+  audio.unlock();
+  // Scoring needs the targets shown and the box not being edited.
+  boxToggle.checked = false;
+  targetsToggle.checked = true;
+  updateEditing();
+  persistSoon();
+  startButton.disabled = true;
+  countdown.start(performance.now());
+  const step = (): void => {
+    const state = countdown.tick(performance.now());
+    if (state === null) return;
+    if (state.finished) {
+      stopCountdown();
+      practiceToggle.checked = false;
+      practiceMarks.clear();
+      resetStats();
+      resetPeakCounts();
+      practiceStatus.textContent = 'Scoring';
+      audio.playTick(true);
+    } else {
+      countdownLeft = state.secondsLeft;
+      practiceStatus.textContent = `Starting in ${String(state.secondsLeft)}…`;
+      if (state.changed) audio.playTick(false);
+    }
+    videoCanvas.draw(); // a paused frame is not redrawn by the frame loop
+  };
+  step();
+  countdownTimer = setInterval(step, 100);
 });
 // Last, so the feedback is drawn over the targets.
 videoCanvas.addOverlay((ctx, view) => {
@@ -395,6 +496,7 @@ scheduler.onFrame((frame) => {
     tracker.reset();
     peakDetector.reset();
     feedback.clear();
+    practiceMarks.clear();
     lastResultText = '–';
     resetPeakCounts(); // the HUD counts are for this pass of the clip
     // A clip's seek or loop starts a new pass; a camera has no such thing, so its session goes on.
@@ -459,6 +561,13 @@ function scorePeaks(tSec: number): { tSec: number }[] {
   const scoring = pair !== null && targetsToggle.checked && !boxToggle.checked;
   const scored: { tSec: number }[] = [];
   for (const peak of peaks) {
+    if (practiceToggle.checked) {
+      // Practice (SPEC 5.2): the apex leaves a fading dot and is not scored.
+      practiceMarks.add({ xPx: peak.xPx, yPx: peak.yPx, tSec: peak.detectedSec });
+      peakCounts.off++;
+      trackLog.peak(peak, 'off');
+      continue;
+    }
     if (!scoring) {
       peakCounts.off++;
       trackLog.peak(peak, 'off');

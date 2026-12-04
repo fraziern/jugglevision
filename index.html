@@ -51,6 +51,38 @@
         />
       </label>
       <button id="targets-reset-button" type="button">Reset targets</button>
+      <label
+        title="Practice: throws are not scored; each apex leaves a dot that fades, to see where your throws peak"
+        ><input id="practice-toggle" type="checkbox" /> Practice</label
+      >
+      <label>
+        Trail
+        <input
+          id="fade-slider"
+          type="range"
+          min="5"
+          max="120"
+          step="5"
+          value="30"
+          title="How long a practice dot stays, in seconds"
+        />
+        <span id="fade-label" class="mono">30 s</span>
+      </label>
+      <button
+        id="suggest-button"
+        type="button"
+        title="Put the targets at the middle of your practice apexes (needs a pattern box and a few throws)"
+      >
+        Suggest targets
+      </button>
+      <button
+        id="start-button"
+        type="button"
+        title="Count down 5 s to get back in position, then stop practice and start scoring"
+      >
+        Start
+      </button>
+      <span id="practice-status" class="mono"></span>
       <label title="A tone for each hit, higher for a better score"
         ><input id="sound-toggle" type="checkbox" checked /> Sound</label
       >
