@@ -109,6 +109,16 @@ describe('PatternBoxEditor', () => {
     expect(e.box).toBeNull();
   });
 
+  it('a saved box is set in its own frame and scaled to the next one', () => {
+    const e = new PatternBoxEditor();
+    expect(e.frameSize).toEqual({ widthPx: 0, heightPx: 0 });
+    e.setFrame(400, 300);
+    e.setBox({ x1: 40, y1: 30, x2: 200, y2: 150 });
+    expect(e.frameSize).toEqual({ widthPx: 400, heightPx: 300 });
+    e.setFrame(800, 600);
+    expect(e.box).toEqual({ x1: 80, y1: 60, x2: 400, y2: 300 });
+  });
+
   it('drags an existing box instead of drawing a new one, and reports a change', () => {
     const e = editor();
     e.setBox(box);

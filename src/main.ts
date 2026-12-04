@@ -10,6 +10,8 @@ import { availableModels } from './detect/models';
 import { drawDetections } from './ui/detectionOverlay';
 import { drawTracks } from './ui/trackOverlay';
 import { PatternBoxEditor } from './game/patternBox';
+import { type Settings, type SourceKind } from './game/settings';
+import { loadSettings, saveSettings } from './ui/settingsStore';
 import { PatternBoxInput } from './ui/patternBoxInput';
 import { drawPatternBox } from './ui/patternBoxOverlay';
 import { TargetEditor, maxRadiusFrac, minRadiusFrac } from './game/targets';
@@ -49,6 +51,11 @@ const fileInput = byId('file-input', HTMLInputElement);
 const sourceSelect = byId('source-select', HTMLSelectElement);
 const mirrorToggle = byId('mirror-toggle', HTMLInputElement);
 const idleMessage = stageMessage.textContent.trim();
+/** The setup saved by the last session (SPEC 5.1). */
+const saved = loadSettings();
+mirrorToggle.checked = saved.mirror;
+/** The source of the last activation, or the saved one until something is chosen. */
+let lastSourceKind: SourceKind | null = saved.source;
 
 const fileSource = new VideoFileSource();
 const cameraSource = new CameraSource();
@@ -189,6 +196,7 @@ byId('save-log-button', HTMLButtonElement).addEventListener('click', () => {
 videoCanvas.mirrored = mirrorToggle.checked;
 mirrorToggle.addEventListener('change', () => {
   videoCanvas.mirrored = mirrorToggle.checked;
+  persistSoon();
   renderStats(); // the circles swap sides on screen
 });
 videoCanvas.addOverlay((ctx, view) => {
@@ -204,6 +212,7 @@ const boxToggle = byId('box-toggle', HTMLInputElement);
 const boxInput = new PatternBoxInput(canvas, patternBox, () => videoCanvas.mirrored);
 boxInput.onChange = () => {
   videoCanvas.draw(); // a paused frame is not redrawn by the frame loop
+  persistSoon();
 };
 // The targets (SPEC 3.3) are derived from the box. One editor owns the pointer at a time: the box
 // while "Pattern box" is on, otherwise the targets.
@@ -213,6 +222,7 @@ const radiusSlider = byId('radius-slider', HTMLInputElement);
 const targetInput = new TargetInput(canvas, targets, () => videoCanvas.mirrored);
 targetInput.onChange = () => {
   videoCanvas.draw();
+  persistSoon();
 };
 function updateEditing(): void {
   // Turn the one that is going off first, so it cannot reset the cursor the other one just set.
@@ -223,26 +233,76 @@ function updateEditing(): void {
   if (boxOn) boxInput.setEnabled(true);
   if (targetsOn) targetInput.setEnabled(true);
 }
-boxToggle.addEventListener('change', updateEditing);
+boxToggle.addEventListener('change', () => {
+  updateEditing();
+  persistSoon();
+});
 targetsToggle.addEventListener('change', () => {
   updateEditing();
+  persistSoon();
   renderStats();
   videoCanvas.draw();
 });
+// Restore the saved setup. The box is set in the frame it was drawn on, so the first real frame
+// scales it if the source is another size.
+if (saved.box !== null) {
+  patternBox.setFrame(saved.box.frameWidthPx, saved.box.frameHeightPx);
+  patternBox.setBox(saved.box);
+}
+boxToggle.checked = saved.boxVisible;
+targetsToggle.checked = saved.targetsVisible;
+targets.setRadiusFrac(saved.radiusFrac);
+if (saved.target !== null) targets.setTarget(saved.target);
+updateEditing();
+
+function currentSettings(): Settings {
+  const box = patternBox.box;
+  const frame = patternBox.frameSize;
+  const target = box === null ? null : targets.target;
+  return {
+    version: 1,
+    mirror: mirrorToggle.checked,
+    source: lastSourceKind,
+    boxVisible: boxToggle.checked,
+    targetsVisible: targetsToggle.checked,
+    box:
+      box === null || !(frame.widthPx > 0)
+        ? null
+        : { ...box, frameWidthPx: frame.widthPx, frameHeightPx: frame.heightPx },
+    target: target === null ? null : { xFrac: target.xFrac, yFrac: target.yFrac },
+    radiusFrac: targets.radiusFrac,
+  };
+}
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+/** Saves the setup shortly after the last change: a drag changes it every pointer move. */
+function persistSoon(): void {
+  if (persistTimer !== null) clearTimeout(persistTimer);
+  persistTimer = setTimeout(persistNow, 250);
+}
+function persistNow(): void {
+  if (persistTimer !== null) clearTimeout(persistTimer);
+  persistTimer = null;
+  saveSettings(currentSettings());
+}
+addEventListener('pagehide', persistNow);
+
 radiusSlider.min = String(minRadiusFrac * 100);
 radiusSlider.value = String(targets.radiusFrac * 100); // a reload may have restored an old value
 radiusSlider.max = String(maxRadiusFrac * 100);
 radiusSlider.addEventListener('input', () => {
   targets.setRadiusFrac(Number(radiusSlider.value) / 100);
   videoCanvas.draw();
+  persistSoon();
 });
 byId('targets-reset-button', HTMLButtonElement).addEventListener('click', () => {
   targets.reset();
   videoCanvas.draw();
+  persistSoon();
 });
 byId('box-clear-button', HTMLButtonElement).addEventListener('click', () => {
   patternBox.clear();
   videoCanvas.draw();
+  persistSoon();
 });
 videoCanvas.addOverlay((ctx, view) => {
   patternBox.setFrame(view.widthPx, view.heightPx);
@@ -562,6 +622,8 @@ async function activate(source: FrameSource, start: () => Promise<VideoInfo>): P
   try {
     const info = await start();
     if (activeSource !== source) return; // switched away while starting
+    lastSourceKind = source.kind;
+    persistSoon();
     if (source.kind === 'file') controls.attach(source.video); // a camera can't seek or pause
     videoCanvas.attach(source.video);
     listenToVideo(source.video);
@@ -652,4 +714,11 @@ if (import.meta.env.DEV) {
     if (url.origin === location.origin) void openClip(() => fileSource.loadUrl(url.href));
     else showMessage('?clip= must be a same-origin path (no external URLs).', true);
   }
+}
+
+// A reload goes back to the camera if that was the source (a clip cannot be reopened by itself).
+// ?clip= in dev wins.
+if (saved.source === 'camera' && !(import.meta.env.DEV && location.search.includes('clip='))) {
+  trackLog.clear();
+  void activate(cameraSource, () => cameraSource.start());
 }

@@ -1,0 +1,89 @@
+/**
+ * The setup that survives a reload (SPEC 5.1). Pure: no DOM, no storage; `ui/settingsStore.ts`
+ * reads and writes the text. Everything is in unmirrored video pixels or fractions of the box, as
+ * elsewhere; the box also records the frame it was drawn on, so another frame size scales it.
+ */
+import type { PatternBox } from './patternBox';
+import { maxRadiusFrac, minRadiusFrac, defaultRadiusFrac } from './targets';
+
+export const settingsVersion = 1;
+
+export type SourceKind = 'file' | 'camera';
+
+export interface SavedBox extends PatternBox {
+  /** The frame the box was in. */
+  frameWidthPx: number;
+  frameHeightPx: number;
+}
+
+export interface Settings {
+  version: typeof settingsVersion;
+  mirror: boolean;
+  /** The source in use when last saved. A clip cannot be reopened by itself; the camera can. */
+  source: SourceKind | null;
+  boxVisible: boolean;
+  targetsVisible: boolean;
+  box: SavedBox | null;
+  /** The target (`Target` without the radius): half-box widths from the center line, box heights from the top. Null while it is the default. */
+  target: { xFrac: number; yFrac: number } | null;
+  radiusFrac: number;
+}
+
+export const defaultSettings: Settings = {
+  version: settingsVersion,
+  mirror: true,
+  source: null,
+  boxVisible: false,
+  targetsVisible: false,
+  box: null,
+  target: null,
+  radiusFrac: defaultRadiusFrac,
+};
+
+export function serializeSettings(settings: Settings): string {
+  return JSON.stringify(settings);
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+function parseBox(v: unknown): SavedBox | null {
+  if (!isRecord(v)) return null;
+  const { x1, y1, x2, y2, frameWidthPx, frameHeightPx } = v;
+  if (!finite(x1) || !finite(y1) || !finite(x2) || !finite(y2)) return null;
+  if (!finite(frameWidthPx) || !finite(frameHeightPx)) return null;
+  if (!(frameWidthPx > 0) || !(frameHeightPx > 0)) return null;
+  return { x1, y1, x2, y2, frameWidthPx, frameHeightPx };
+}
+
+/**
+ * Settings from stored text. Anything unreadable (bad JSON, another version, a field of the wrong
+ * type) gives the defaults for that field, never an error: a bad save must not stop the app.
+ */
+export function parseSettings(text: string | null): Settings {
+  if (text === null) return defaultSettings;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return defaultSettings;
+  }
+  if (!isRecord(raw) || raw.version !== settingsVersion) return defaultSettings;
+  const target = raw.target;
+  return {
+    version: settingsVersion,
+    mirror: typeof raw.mirror === 'boolean' ? raw.mirror : defaultSettings.mirror,
+    source: raw.source === 'file' || raw.source === 'camera' ? raw.source : null,
+    boxVisible: raw.boxVisible === true,
+    targetsVisible: raw.targetsVisible === true,
+    box: parseBox(raw.box),
+    target:
+      isRecord(target) && finite(target.xFrac) && finite(target.yFrac)
+        ? { xFrac: target.xFrac, yFrac: target.yFrac }
+        : null,
+    radiusFrac: finite(raw.radiusFrac)
+      ? Math.min(maxRadiusFrac, Math.max(minRadiusFrac, raw.radiusFrac))
+      : defaultRadiusFrac,
+  };
+}

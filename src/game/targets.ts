@@ -169,6 +169,13 @@ export class TargetEditor {
     this.drag = null;
   }
 
+  /** Sets the target's place directly (for a saved setup); the radius stays the slider's. */
+  setTarget(place: { xFrac: number; yFrac: number }): void {
+    if (!Number.isFinite(place.xFrac) || !Number.isFinite(place.yFrac)) return;
+    this.targetValue = { xFrac: place.xFrac, yFrac: place.yFrac, radiusFrac: this.radiusFracValue };
+    this.drag = null;
+  }
+
   /** The radius in box widths. */
   get radiusFrac(): number {
     return this.radiusFracValue;

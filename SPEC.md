@@ -285,6 +285,7 @@ Each step is small, self-contained, and ends with a **Done when** check that can
 
 - **5.1 Settings persistence.** Pattern box, targets, radius, mirror, and source saved to localStorage.
   *Done when:* a reload restores the setup.
+  *Built (2026-12-04):* `src/game/settings.ts` (pure: the `Settings` type, `parseSettings` that falls back per field and clamps the radius, tests), `src/ui/settingsStore.ts` (localStorage under `juggle-targets.settings`; missing, blocked or full storage is ignored), editor hooks (`PatternBoxEditor.frameSize`, `TargetEditor.setTarget`), and `main.ts` saves 250 ms after the last change and on `pagehide`. Saved: mirror, box (unmirrored px plus its frame size, so another frame scales it), target place, radius, the two visibility toggles and the last source kind; a camera source restarts on load (unless dev `?clip=` is given), a clip does not (a file cannot be reopened by itself). Not checked in a browser yet.
 - **5.2 Target setting aids.** Method for allowing targets to be set while using live camera video, like trails that persist and fade away so the user can do some practice throws, then set targets, then start a countdown timer to get back in position.
 - **5.3 Difficulty presets.** Named radius presets (e.g. easy/medium/hard as a fraction of the pattern box width).
   *Done when:* switching presets resizes both targets.

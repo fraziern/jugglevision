@@ -135,6 +135,11 @@ export class PatternBoxEditor {
     return this.drag !== null;
   }
 
+  /** The frame the box is in; zero until `setFrame` has been called. */
+  get frameSize(): { widthPx: number; heightPx: number } {
+    return { widthPx: this.frameWidthPx, heightPx: this.frameHeightPx };
+  }
+
   /**
    * The frame the pointer coordinates are in. When it changes (another source, or a camera that
    * changed resolution) the box keeps its place relative to the frame; a drag in progress ends.

@@ -212,4 +212,13 @@ describe('TargetEditor', () => {
     editor.cancel();
     expect(editor.circles?.right.radiusPx).toBeCloseTo(20); // cancel keeps the new radius
   });
+
+  it('setTarget places the target and keeps the slider radius', () => {
+    const { editor } = make();
+    editor.setRadiusFrac(0.15);
+    editor.setTarget({ xFrac: 0.5, yFrac: 0.2 });
+    expect(editor.target).toEqual({ xFrac: 0.5, yFrac: 0.2, radiusFrac: 0.15 });
+    editor.setTarget({ xFrac: Number.NaN, yFrac: 0 });
+    expect(editor.target?.xFrac).toBe(0.5); // a bad place is ignored
+  });
 });
