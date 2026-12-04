@@ -8,8 +8,8 @@ import {
 } from '../game/feedback';
 import type { OverlayView } from './videoCanvas';
 
-/** The hit flash's fill opacity while the target circles are faded out. */
-const roundFillAlpha = 0.14;
+/** The hit flash's fill opacity while the target outlines are faded out. */
+const roundFillAlpha = 0.4;
 
 /**
  * Draws the feedback for scored peaks: a hit flashes its target and floats the score up from it; a

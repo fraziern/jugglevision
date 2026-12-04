@@ -453,7 +453,7 @@ videoCanvas.addOverlay((ctx, view) => {
     drawTargets(ctx, view, pair, !boxToggle.checked, ringAlphaNow());
   }
 });
-// The circles fade out while a timed round runs (the center dots stay), and back in after it.
+// The outlines fade out while a timed round runs (the fill and center dots stay), and back in after it.
 const ringFadeMs = 800;
 let ringFrom = 1;
 let ringTo = 1;
