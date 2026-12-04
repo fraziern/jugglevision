@@ -477,11 +477,17 @@ const drillClock = new Countdown();
 let drillTimerId: ReturnType<typeof setInterval> | null = null;
 /** The round is over and its summary is up: throws are not scored until it is closed. */
 let drillOver = false;
+let drillEndTimer: ReturnType<typeof setTimeout> | null = null;
+let drillLastStepMs = 0;
+/** Throws are scored this long after the clock hits zero: a peak is found a little after its apex. */
+const drillGraceMs = 400;
 const timerEl = byId('timer', HTMLElement);
 const drillSummaryEl = byId('drill-summary', HTMLElement);
 /** Ends the clock and clears the timer and the summary, without scoring. */
 function cancelDrill(): void {
   drillClock.cancel();
+  if (drillEndTimer !== null) clearTimeout(drillEndTimer);
+  drillEndTimer = null;
   if (drillTimerId !== null) clearInterval(drillTimerId);
   drillTimerId = null;
   drillOver = false;
@@ -489,35 +495,46 @@ function cancelDrill(): void {
   timerEl.classList.remove('low');
   drillSummaryEl.hidden = true;
 }
+/** The clock hit zero: a final tone now, and the card once the last throws have been scored. */
 function endDrill(): void {
   cancelDrill();
-  drillOver = true;
   audio.playTick(true);
+  drillEndTimer = setTimeout(showDrillSummary, drillGraceMs);
+}
+function showDrillSummary(): void {
+  drillEndTimer = null;
+  drillOver = true;
   const mode = scoreModeNow();
   const summary = summarize(stats);
-  byId('drill-score', HTMLElement).textContent = String(
-    scoreboardText(summary, mode, videoCanvas.mirrored).value,
-  );
+  const summaryRows = drillSummaryRows(summary, mode, videoCanvas.mirrored);
+  byId('drill-score', HTMLElement).textContent = summaryRows[0]?.[1] ?? '0';
   const rows = byId('drill-rows', HTMLElement);
   rows.replaceChildren();
-  for (const [label, value] of drillSummaryRows(summary, mode, videoCanvas.mirrored).slice(1)) {
+  for (const [label, value] of summaryRows.slice(1)) {
     const dt = document.createElement('dt');
     dt.textContent = label;
     const dd = document.createElement('dd');
     dd.textContent = value;
     rows.append(dt, dd);
   }
-  byId('drill-score-label', HTMLElement).textContent =
-    drillSummaryRows(summary, mode, videoCanvas.mirrored)[0]?.[0] ?? '';
+  byId('drill-score-label', HTMLElement).textContent = summaryRows[0]?.[0] ?? '';
   drillSummaryEl.hidden = false;
+  byId('drill-again', HTMLButtonElement).focus(); // so the keyboard can reach the card
   videoCanvas.draw();
 }
 function beginDrill(): void {
   const seconds = drillSec();
   if (seconds === 0) return;
   drillClock.start(performance.now(), seconds);
+  drillLastStepMs = performance.now();
   const step = (): void => {
-    const state = drillClock.tick(performance.now());
+    const nowMs = performance.now();
+    // A paused clip does not play, so the round waits for it.
+    if (activeSource?.kind === 'file' && activeSource.video.paused) {
+      drillClock.extend(nowMs - drillLastStepMs);
+    }
+    drillLastStepMs = nowMs;
+    const state = drillClock.tick(nowMs);
     if (state === null) return;
     if (state.finished) {
       endDrill();
@@ -535,9 +552,13 @@ byId('drill-again', HTMLButtonElement).addEventListener('click', () => {
   cancelDrill();
   startScoring();
 });
-byId('drill-close', HTMLButtonElement).addEventListener('click', () => {
+function closeDrill(): void {
   cancelDrill();
   resetStats();
+}
+byId('drill-close', HTMLButtonElement).addEventListener('click', closeDrill);
+drillSummaryEl.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeDrill();
 });
 const practiceLabel = byId('practice-label', HTMLElement);
 /** The large "Practice Mode" label on the stage, shown while practice is on. */
@@ -738,7 +759,8 @@ scheduler.onFrame((frame) => {
     lastResultText = '–';
     resetPeakCounts(); // the HUD counts are for this pass of the clip
     // A clip's seek or loop starts a new pass; a camera has no such thing, so its session goes on.
-    if (activeSource?.kind === 'file') resetStats();
+    // (not mid-round: a clip shorter than the round loops, and the round counts all of it)
+    if (activeSource?.kind === 'file' && !drillClock.running) resetStats();
     trackLog.note(frame.mediaTimeSec, 'discontinuity');
     roiClient.cancel(); // its answer is about the old moment
     ringError.reset();
@@ -796,7 +818,13 @@ scheduler.onFrame((frame) => {
 function scorePeaks(tSec: number): { tSec: number }[] {
   const peaks = peakDetector.update(tSec, tracker.tracks, tracker.gravityPxPerS2);
   const pair = targets.circles;
-  const scoring = pair !== null && targetsToggle.checked && !boxToggle.checked && !drillOver;
+  // Not during the Start countdown (a round's Again), and not once the round's card is up.
+  const scoring =
+    pair !== null &&
+    targetsToggle.checked &&
+    !boxToggle.checked &&
+    !drillOver &&
+    !countdown.running;
   const scored: { tSec: number }[] = [];
   for (const peak of peaks) {
     if (practiceToggle.checked) {

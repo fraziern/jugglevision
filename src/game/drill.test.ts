@@ -31,6 +31,16 @@ describe('formatClock', () => {
 });
 
 describe('a round on the countdown clock', () => {
+  it('stands still when extended, and ignores a stopped clock', () => {
+    const clock = new Countdown();
+    clock.extend(5000); // not running: nothing happens
+    expect(clock.running).toBe(false);
+    clock.start(0, 10);
+    clock.extend(4000);
+    expect(clock.tick(13_999)?.finished).toBe(false);
+    expect(clock.tick(14_000)?.finished).toBe(true);
+  });
+
   it('counts a 60 s round down and finishes once', () => {
     const clock = new Countdown();
     clock.start(1000, 60);

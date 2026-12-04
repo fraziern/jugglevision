@@ -166,6 +166,11 @@ export class Countdown {
     this.lastShown = null;
   }
 
+  /** Pushes the end back by `ms` (the clock stands still while a clip is paused). */
+  extend(ms: number): void {
+    if (this.endMs !== null && ms > 0) this.endMs += ms;
+  }
+
   cancel(): void {
     this.endMs = null;
     this.lastShown = null;
