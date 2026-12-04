@@ -27,6 +27,7 @@ import {
   minMarksForSuggestion,
   suggestSetup,
 } from './game/practice';
+import { presetById, presetForRadius, presets } from './game/presets';
 import { drawApexMarks, drawCountdown } from './ui/practiceOverlay';
 import { AudioFeedback } from './ui/audioFeedback';
 import { drawFeedback } from './ui/feedbackOverlay';
@@ -301,8 +302,25 @@ addEventListener('visibilitychange', () => {
 radiusSlider.min = String(minRadiusFrac * 100);
 radiusSlider.value = String(targets.radiusFrac * 100); // a reload may have restored an old value
 radiusSlider.max = String(maxRadiusFrac * 100);
+// Difficulty presets (SPEC 5.3) are radii: the menu follows the slider and the slider the menu.
+const difficultySelect = byId('difficulty-select', HTMLSelectElement);
+for (const p of presets) difficultySelect.add(new Option(p.label, p.id));
+difficultySelect.add(new Option('Custom', 'custom'));
+function showDifficulty(): void {
+  difficultySelect.value = presetForRadius(targets.radiusFrac)?.id ?? 'custom';
+}
+showDifficulty();
+difficultySelect.addEventListener('change', () => {
+  const preset = presetById(difficultySelect.value);
+  if (preset === null) return; // Custom: leave the radius where it is
+  targets.setRadiusFrac(preset.radiusFrac);
+  radiusSlider.value = String(targets.radiusFrac * 100);
+  videoCanvas.draw();
+  persistSoon();
+});
 radiusSlider.addEventListener('input', () => {
   targets.setRadiusFrac(Number(radiusSlider.value) / 100);
+  showDifficulty();
   videoCanvas.draw();
   persistSoon();
 });
