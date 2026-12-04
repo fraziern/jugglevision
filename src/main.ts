@@ -215,6 +215,7 @@ hudToggle.checked = saved.hudVisible;
 hud.setVisible(hudToggle.checked);
 hudToggle.addEventListener('change', () => {
   hud.setVisible(hudToggle.checked);
+  videoCanvas.draw(); // the tracker trails follow it
   persistSoon();
 });
 window.addEventListener('keydown', (e) => {
@@ -226,6 +227,7 @@ window.addEventListener('keydown', (e) => {
   if (t instanceof HTMLElement && t.isContentEditable) return;
   hudToggle.checked = !hudToggle.checked;
   hud.setVisible(hudToggle.checked);
+  videoCanvas.draw();
   persistSoon();
 });
 new ChromeReveal({
@@ -283,8 +285,12 @@ mirrorToggle.addEventListener('change', () => {
 videoCanvas.addOverlay((ctx, view) => {
   drawDetections(ctx, view, detection.detections, detection.currentModel);
 });
+// The tracker's trails and rings are debug drawing: shown in practice mode or with the tracker HUD.
+// (Read from the page, not `practiceToggle`, which is declared further down and may not exist yet
+// when a first draw happens at load.)
 videoCanvas.addOverlay((ctx, view) => {
-  drawTracks(ctx, view, tracker.tracks);
+  const practiceOn = document.querySelector<HTMLInputElement>('#practice-toggle')?.checked === true;
+  if (hudToggle.checked || practiceOn) drawTracks(ctx, view, tracker.tracks);
 });
 // The pattern box (SPEC 3.2) lives in unmirrored video pixels and outlasts a source switch: a
 // frame of another size scales it, and hiding it (the toggle) does not clear it.
@@ -551,7 +557,7 @@ function beginDrill(): void {
     timerEl.textContent = formatClock(state.secondsLeft);
     timerEl.hidden = false;
     timerEl.classList.toggle('low', state.secondsLeft <= 10);
-    if (state.changed && state.secondsLeft <= drillBeepFromSec) audio.playTick(false);
+    if (state.changed && state.secondsLeft <= drillBeepFromSec) audio.playEnd();
   };
   step();
   drillTimerId = setInterval(step, 100);
