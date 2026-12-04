@@ -530,8 +530,8 @@ let drillEndTimer: ReturnType<typeof setTimeout> | null = null;
 let drillLastStepMs = 0;
 /** Throws are scored this long after the clock hits zero: a peak is found a little after its apex. */
 const drillGraceMs = 400;
-/** One beep a second from this many seconds left. */
-const drillBeepFromSec = 5;
+/** One beep a second from this many seconds left (3, 2, 1), then a longer one at zero. */
+const drillBeepFromSec = 3;
 /** An untimed run is on: a click on the video stops it (and shows the card). */
 let untimedRun = false;
 const timerEl = byId('timer', HTMLElement);
@@ -602,7 +602,9 @@ function beginDrill(): void {
     timerEl.textContent = formatClock(state.secondsLeft);
     timerEl.hidden = false;
     timerEl.classList.toggle('low', state.secondsLeft <= 10);
-    if (state.changed && state.secondsLeft <= drillBeepFromSec) audio.playEnd();
+    if (state.changed && state.secondsLeft <= drillBeepFromSec) {
+      audio.playCountdownBeep();
+    }
   };
   step();
   drillTimerId = setInterval(step, 100);

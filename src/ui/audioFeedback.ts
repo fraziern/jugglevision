@@ -35,9 +35,14 @@ export class AudioFeedback {
     this.blip(final ? 1320 : 660);
   }
 
-  /** The long beep that ends a round (SPEC 5.4). */
-  playEnd(): void {
+  /** One of the beeps counting down the last seconds of a round (SPEC 5.4). */
+  playCountdownBeep(): void {
     this.blip(1320, 0.9);
+  }
+
+  /** The longer beep that ends a round (SPEC 5.4). */
+  playEnd(): void {
+    this.blip(1320, 1.8);
   }
 
   private blip(frequencyHz: number, durationSec = toneSec): void {
