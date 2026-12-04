@@ -722,10 +722,9 @@ canvas.addEventListener('pointermove', (e) => {
   practiceToggle.checked = true;
   practiceToggle.dispatchEvent(new Event('change'));
 });
-canvas.addEventListener('pointerup', (e) => {
-  const click = press !== null && !press.moved && e.button === 0;
-  press = null;
-  if (click && countdown.running) {
+/** What a click on the video does (and Space with the camera): start, cancel a start, or end a run. */
+function runAction(): void {
+  if (countdown.running) {
     // A click during the Start countdown cancels it, and the round that would follow.
     stopCountdown();
     say('Start canceled');
@@ -733,11 +732,40 @@ canvas.addEventListener('pointerup', (e) => {
     return;
   }
   // Practice or not: a click starts a run, unless one is starting.
-  if (!click || boxToggle.checked) return;
+  if (boxToggle.checked) return;
   if (untimedRun || drillClock.running)
     endDrill(); // a run or a timed round in progress: the click ends it (and shows the card)
   else startScoring();
+}
+canvas.addEventListener('pointerup', (e) => {
+  const click = press !== null && !press.moved && e.button === 0;
+  press = null;
+  if (click) runAction();
 });
+// Space does the same with the camera (a clip keeps Space for play/pause). Capture phase, so it
+// comes before the playback controls; not on a button, menu or text field, which use Space.
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (
+      e.code !== 'Space' ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.altKey ||
+      activeSource?.kind !== 'camera'
+    ) {
+      return;
+    }
+    const t = e.target;
+    if (t instanceof HTMLButtonElement || t instanceof HTMLSelectElement) return;
+    if (t instanceof HTMLTextAreaElement) return;
+    if (t instanceof HTMLInputElement && t.type !== 'range') return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) runAction();
+  },
+  true,
+);
 canvas.addEventListener('pointercancel', () => {
   press = null;
 });
