@@ -209,15 +209,25 @@ body {
   background: var(--surface);
   backdrop-filter: blur(18px) saturate(1.2);
   border-right: 1px solid var(--line);
-  box-shadow: var(--shadow);
-  transform: translateX(-102%);
-  transition: transform var(--slide);
+  transform: translateX(-100%);
+  visibility: hidden;
+  transition:
+    transform var(--slide),
+    visibility 0s var(--slide),
+    box-shadow 0s var(--slide);
+  box-shadow: none;
   scrollbar-width: thin;
   scrollbar-color: var(--line) transparent;
 }
 
 .drawer.shown {
   transform: none;
+  visibility: visible;
+  box-shadow: var(--shadow);
+  transition:
+    transform var(--slide),
+    visibility 0s,
+    box-shadow 0s;
 }
 
 .group {
@@ -406,12 +416,19 @@ input[type='range'] {
   background: var(--surface);
   backdrop-filter: blur(18px) saturate(1.2);
   border-top: 1px solid var(--line);
-  transform: translateY(102%);
-  transition: transform var(--slide);
+  transform: translateY(100%);
+  visibility: hidden;
+  transition:
+    transform var(--slide),
+    visibility 0s var(--slide);
 }
 
 .transport.shown {
   transform: none;
+  visibility: visible;
+  transition:
+    transform var(--slide),
+    visibility 0s;
 }
 
 .transport[hidden] {
@@ -455,7 +472,9 @@ body.drawer-shown .transport {
 
 @media (prefers-reduced-motion: reduce) {
   .drawer,
+  .drawer.shown,
   .transport,
+  .transport.shown,
   .switch input,
   .switch input::after,
   button,
@@ -477,8 +496,10 @@ body.drawer-shown .transport {
     padding: 10px 14px;
   }
 
+  /* The drawer covers almost the whole width: the bar goes above the video and stays usable. */
   body.drawer-shown .transport {
     left: 0;
+    z-index: 11;
   }
 
   .scoreboard {

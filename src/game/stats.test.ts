@@ -36,6 +36,7 @@ describe('SessionStats', () => {
       misses: 0,
       accuracy: null,
       meanScore: null,
+      totalScore: 0,
       streak: 0,
       bestStreak: 0,
       heightStdPx: null,

@@ -203,8 +203,12 @@ hudToggle.addEventListener('change', () => {
   persistSoon();
 });
 window.addEventListener('keydown', (e) => {
-  if (e.key.toLowerCase() !== 'h' || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.target instanceof HTMLInputElement && e.target.type === 'text') return;
+  if (e.key.toLowerCase() !== 'h' || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  // Not while typing or choosing in a menu (type-ahead "h" picks "Hard").
+  const t = e.target;
+  if (t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement) return;
+  if (t instanceof HTMLInputElement && t.type === 'text') return;
+  if (t instanceof HTMLElement && t.isContentEditable) return;
   hudToggle.checked = !hudToggle.checked;
   hud.setVisible(hudToggle.checked);
   persistSoon();
@@ -893,7 +897,7 @@ fileInput.addEventListener('change', () => {
   fileInput.value = '';
 });
 
-// Stop a file dropped anywhere else (e.g. the toolbar) from navigating the tab to it.
+// Stop a file dropped anywhere else (e.g. the settings drawer) from navigating the tab to it.
 for (const type of ['dragover', 'drop'] as const) {
   document.addEventListener(type, (e) => {
     e.preventDefault();

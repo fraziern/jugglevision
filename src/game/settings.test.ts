@@ -99,6 +99,15 @@ describe('settings', () => {
     expect(parseSettings(JSON.stringify(legacy(null))).presetRadii.medium).toBe(0.1);
   });
 
+  it('keeps the tracker HUD off unless a save says true', () => {
+    expect(defaultSettings.hudVisible).toBe(false);
+    expect(parseSettings(JSON.stringify({ ...full, hudVisible: 'yes' })).hudVisible).toBe(false);
+    const old: Record<string, unknown> = { ...full };
+    delete old.hudVisible; // saved before the switch existed
+    expect(parseSettings(JSON.stringify(old)).hudVisible).toBe(false);
+    expect(parseSettings(serializeSettings(full)).hudVisible).toBe(true);
+  });
+
   it('parsing does not change the shared defaults', () => {
     const got = parseSettings(null);
     expect(got.presetRadii).toEqual({ easy: 0.15, medium: 0.1, hard: 0.06 });

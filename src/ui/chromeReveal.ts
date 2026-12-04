@@ -30,6 +30,8 @@ export class ChromeReveal {
       if (e.buttons === 0) poke();
     });
     window.addEventListener('keydown', poke);
+    // A press on the canvas starts a drag: keep the cursor from vanishing under it.
+    window.addEventListener('pointerdown', poke);
     for (const el of [drawer, transport]) {
       let over = false;
       el.addEventListener('pointerenter', () => {
@@ -41,16 +43,15 @@ export class ChromeReveal {
         over = false;
       });
     }
-    // A focused menu (open or not) keeps the controls up until it loses focus.
+    // A focused control (a menu, a switch reached by Tab) keeps the controls up until focus leaves.
     for (const el of [drawer, transport]) {
       let focused = false;
-      el.addEventListener('focusin', (e) => {
-        if (e.target instanceof HTMLSelectElement && !focused) {
-          this.reveal.hold();
-          focused = true;
-        }
+      el.addEventListener('focusin', () => {
+        if (!focused) this.reveal.hold();
+        focused = true;
       });
-      el.addEventListener('focusout', () => {
+      el.addEventListener('focusout', (e) => {
+        if (e.relatedTarget instanceof Node && el.contains(e.relatedTarget)) return;
         if (focused) this.reveal.release(performance.now());
         focused = false;
       });
@@ -74,6 +75,9 @@ export class ChromeReveal {
     drawer.classList.toggle('shown', shown);
     transport.classList.toggle('shown', shown);
     document.body.classList.toggle('drawer-shown', shown);
+    // Hidden controls are out of the Tab order (the CSS delays this until the slide ends).
+    drawer.inert = !shown;
+    transport.inert = !shown;
     stage.classList.toggle('idle', !shown);
   }
 }

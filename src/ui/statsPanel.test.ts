@@ -46,6 +46,7 @@ describe('statsRows', () => {
     expect(r['throws']).toBe('3 (2 hit, 1 miss)');
     expect(r['accuracy']).toBe('67%');
     expect(r['mean score']).toBe('53');
+    expect(r['total score']).toBe('160');
     expect(r['streak']).toBe('0 (best 2)');
     expect(r['height spread']).toMatch(/^±\d+ px$/);
     expect(r['height offset']).toBe('+11 px (+ is lower)');
