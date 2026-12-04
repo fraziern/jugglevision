@@ -672,7 +672,8 @@ canvas.addEventListener('pointermove', (e) => {
 canvas.addEventListener('pointerup', (e) => {
   const click = press !== null && !press.moved && e.button === 0;
   press = null;
-  if (click && practiceToggle.checked && !boxToggle.checked) startScoring();
+  // Practice or not: a click starts a run, unless one is starting or a timed round is on.
+  if (click && !boxToggle.checked && !drillClock.running) startScoring();
 });
 canvas.addEventListener('pointercancel', () => {
   press = null;
