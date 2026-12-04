@@ -213,6 +213,14 @@ describe('TargetEditor', () => {
     expect(editor.circles?.right.radiusPx).toBeCloseTo(20); // cancel keeps the new radius
   });
 
+  it('place is null until the target is made or moved, and survives losing the box', () => {
+    const { editor, setBox } = make();
+    expect(editor.place).toBeNull();
+    editor.setTarget({ xFrac: 0.4, yFrac: 0.3 });
+    setBox(null);
+    expect(editor.place).toEqual({ xFrac: 0.4, yFrac: 0.3 });
+  });
+
   it('setTarget places the target and keeps the slider radius', () => {
     const { editor } = make();
     editor.setRadiusFrac(0.15);

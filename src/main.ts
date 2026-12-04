@@ -10,7 +10,7 @@ import { availableModels } from './detect/models';
 import { drawDetections } from './ui/detectionOverlay';
 import { drawTracks } from './ui/trackOverlay';
 import { PatternBoxEditor } from './game/patternBox';
-import { type Settings, type SourceKind } from './game/settings';
+import { settingsVersion, type Settings, type SourceKind } from './game/settings';
 import { loadSettings, saveSettings } from './ui/settingsStore';
 import { PatternBoxInput } from './ui/patternBoxInput';
 import { drawPatternBox } from './ui/patternBoxOverlay';
@@ -258,9 +258,8 @@ updateEditing();
 function currentSettings(): Settings {
   const box = patternBox.box;
   const frame = patternBox.frameSize;
-  const target = box === null ? null : targets.target;
   return {
-    version: 1,
+    version: settingsVersion,
     mirror: mirrorToggle.checked,
     source: lastSourceKind,
     boxVisible: boxToggle.checked,
@@ -269,7 +268,7 @@ function currentSettings(): Settings {
       box === null || !(frame.widthPx > 0)
         ? null
         : { ...box, frameWidthPx: frame.widthPx, frameHeightPx: frame.heightPx },
-    target: target === null ? null : { xFrac: target.xFrac, yFrac: target.yFrac },
+    target: targets.place,
     radiusFrac: targets.radiusFrac,
   };
 }
@@ -284,7 +283,12 @@ function persistNow(): void {
   persistTimer = null;
   saveSettings(currentSettings());
 }
+// persistTimer and persistSoon are used by handlers above this point: they only run on events,
+// after this module has finished loading, so the `let` is initialized by then.
 addEventListener('pagehide', persistNow);
+addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') persistNow(); // a mobile tab may be killed without pagehide
+});
 
 radiusSlider.min = String(minRadiusFrac * 100);
 radiusSlider.value = String(targets.radiusFrac * 100); // a reload may have restored an old value
@@ -662,6 +666,8 @@ cameraSource.onEnded = () => {
  * Camera (retry) or Clip (resume the last clip) is a real change and fires `change`.
  */
 function showSourceError(text: string): void {
+  lastSourceKind = null; // do not retry a source that just failed on every reload
+  persistSoon();
   sourceSelect.value = '';
   showMessage(text, true);
 }
@@ -718,7 +724,10 @@ if (import.meta.env.DEV) {
 
 // A reload goes back to the camera if that was the source (a clip cannot be reopened by itself).
 // ?clip= in dev wins.
-if (saved.source === 'camera' && !(import.meta.env.DEV && location.search.includes('clip='))) {
+if (
+  saved.source === 'camera' &&
+  !(import.meta.env.DEV && new URLSearchParams(location.search).has('clip'))
+) {
   trackLog.clear();
   void activate(cameraSource, () => cameraSource.start());
 }

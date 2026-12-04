@@ -8,6 +8,9 @@ import { maxRadiusFrac, minRadiusFrac, defaultRadiusFrac } from './targets';
 
 export const settingsVersion = 1;
 
+/** A saved target farther than this many box widths/heights from the box is not believed. */
+const maxTargetFrac = 50;
+
 export type SourceKind = 'file' | 'camera';
 
 export interface SavedBox extends PatternBox {
@@ -24,7 +27,7 @@ export interface Settings {
   boxVisible: boolean;
   targetsVisible: boolean;
   box: SavedBox | null;
-  /** The target (`Target` without the radius): half-box widths from the center line, box heights from the top. Null while it is the default. */
+  /** The target (`Target` without the radius): half-box widths from the center line, box heights from the top. Null while it was never made or moved (the default is then rebuilt from the box). */
   target: { xFrac: number; yFrac: number } | null;
   radiusFrac: number;
 }
@@ -79,7 +82,12 @@ export function parseSettings(text: string | null): Settings {
     targetsVisible: raw.targetsVisible === true,
     box: parseBox(raw.box),
     target:
-      isRecord(target) && finite(target.xFrac) && finite(target.yFrac)
+      isRecord(target) &&
+      finite(target.xFrac) &&
+      finite(target.yFrac) &&
+      target.xFrac >= 0 &&
+      target.xFrac <= maxTargetFrac &&
+      Math.abs(target.yFrac) <= maxTargetFrac
         ? { xFrac: target.xFrac, yFrac: target.yFrac }
         : null,
     radiusFrac: finite(raw.radiusFrac)

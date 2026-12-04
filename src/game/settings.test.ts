@@ -47,6 +47,24 @@ describe('settings', () => {
     }
   });
 
+  it('drops a target that is not finite or absurdly far away', () => {
+    for (const target of [
+      { xFrac: Infinity, yFrac: 0 },
+      { xFrac: -1, yFrac: 0 },
+      { xFrac: 1e9, yFrac: 0 },
+      { xFrac: 0.5, yFrac: -1e9 },
+    ]) {
+      expect(parseSettings(JSON.stringify({ ...full, target })).target).toBeNull();
+    }
+    expect(
+      parseSettings(JSON.stringify({ ...full, target: { xFrac: 0.5, yFrac: -0.2 } })).target,
+    ).not.toBeNull();
+  });
+
+  it('keeps a saved target when there is no box', () => {
+    expect(parseSettings(serializeSettings({ ...full, box: null })).target).toEqual(full.target);
+  });
+
   it('keeps the radius in the slider range and takes an unknown source as none', () => {
     expect(parseSettings(JSON.stringify({ ...full, radiusFrac: 5 })).radiusFrac).toBe(0.25);
     expect(parseSettings(JSON.stringify({ ...full, radiusFrac: 0 })).radiusFrac).toBe(0.02);

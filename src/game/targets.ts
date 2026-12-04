@@ -169,6 +169,12 @@ export class TargetEditor {
     this.drag = null;
   }
 
+  /** Where the target is, or null if it was never made or moved (reading it does not make the default). */
+  get place(): { xFrac: number; yFrac: number } | null {
+    const t = this.targetValue;
+    return t === null ? null : { xFrac: t.xFrac, yFrac: t.yFrac };
+  }
+
   /** Sets the target's place directly (for a saved setup); the radius stays the slider's. */
   setTarget(place: { xFrac: number; yFrac: number }): void {
     if (!Number.isFinite(place.xFrac) || !Number.isFinite(place.yFrac)) return;
