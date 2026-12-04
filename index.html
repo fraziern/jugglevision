@@ -34,6 +34,21 @@
           <button id="drill-close" type="button">Close</button>
         </div>
       </div>
+      <div
+        id="history-dialog"
+        class="drill-summary history-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Round history"
+        hidden
+      >
+        <h2>Round history</h2>
+        <div id="history-body"></div>
+        <div class="buttons">
+          <button id="history-clear" type="button">Clear history</button>
+          <button id="history-close" type="button" class="primary">Close</button>
+        </div>
+      </div>
       <div id="stage-message" class="stage-message">
         <p id="stage-message-text">Open a juggling clip or drop a video file here.</p>
         <p id="stage-hint" class="stage-hint">Move the mouse for settings.</p>
@@ -192,6 +207,7 @@
         <h2>Session</h2>
         <pre id="stats-text" class="mono stats-text"></pre>
         <button id="stats-reset" type="button">Reset stats</button>
+        <button id="history-button" type="button">Round history…</button>
       </section>
     </aside>
 

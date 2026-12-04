@@ -1,4 +1,7 @@
 import { CameraSource } from './capture/cameraSource';
+import { addRecord, type RoundRecord } from './game/history';
+import { loadHistory, saveHistory } from './ui/historyStore';
+import { renderHistory } from './ui/historyView';
 import { FrameScheduler } from './capture/frameScheduler';
 import { LoadSupersededError, type FrameSource, type VideoInfo } from './capture/frameSource';
 import { FrameStats } from './capture/frameStats';
@@ -42,7 +45,14 @@ import { Toast } from './ui/toast';
 import { drawApexMarks, drawCountdown } from './ui/practiceOverlay';
 import { AudioFeedback } from './ui/audioFeedback';
 import { drawFeedback } from './ui/feedbackOverlay';
-import { addResult, emptyStats, isScoreMode, summarize, type ScoreMode } from './game/stats';
+import {
+  addResult,
+  emptyStats,
+  isScoreMode,
+  summarize,
+  type ScoreMode,
+  type StatsSummary,
+} from './game/stats';
 import {
   drillSummaryRows,
   formatRows,
@@ -199,6 +209,27 @@ function resetStats(): void {
   renderStats();
 }
 byId('stats-reset', HTMLButtonElement).addEventListener('click', resetStats);
+const historyDialog = byId('history-dialog', HTMLElement);
+const historyButton = byId('history-button', HTMLButtonElement);
+function closeHistory(): void {
+  historyDialog.hidden = true;
+  historyButton.focus();
+}
+historyButton.addEventListener('click', () => {
+  renderHistory(byId('history-body', HTMLElement), history);
+  historyDialog.hidden = false;
+  byId('history-close', HTMLButtonElement).focus(); // so the keyboard can reach the card
+});
+byId('history-close', HTMLButtonElement).addEventListener('click', closeHistory);
+byId('history-clear', HTMLButtonElement).addEventListener('click', () => {
+  if (history.length === 0 || !window.confirm('Delete all saved rounds?')) return;
+  history = [];
+  saveHistory(history);
+  renderHistory(byId('history-body', HTMLElement), history);
+});
+historyDialog.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeHistory();
+});
 
 function resetPeakCounts(): void {
   peakCounts.hit = peakCounts.miss = peakCounts.low = peakCounts.off = 0;
@@ -561,11 +592,31 @@ function endDrill(fullSec?: number): void {
 /** When the round (or untimed run) began, and how long it lasted: the card's time row. */
 let roundStartMs = 0;
 let roundTotalSec = 0;
+/** The length the round was set to, 0 for an untimed run. */
+let roundPlannedSec = 0;
+/** The saved rounds (SPEC 5.6), oldest first. */
+let history = loadHistory();
+function recordRound(summary: StatsSummary): void {
+  if (summary.scored === 0) return; // nothing was thrown: nothing to keep
+  const record: RoundRecord = {
+    endedAtMs: Date.now(), // labels the record only; no physics uses it
+    durationSec: roundTotalSec,
+    plannedSec: roundPlannedSec,
+    difficulty,
+    points: summary.totalScore,
+    hits: summary.hits,
+    throws: summary.scored,
+    bestStreak: summary.bestStreak,
+  };
+  history = addRecord(history, record);
+  saveHistory(history);
+}
 function showDrillSummary(): void {
   drillEndTimer = null;
   drillOver = true;
   const mode = scoreModeNow();
   const summary = summarize(stats);
+  recordRound(summary);
   const summaryRows = drillSummaryRows(summary, mode, videoCanvas.mirrored, roundTotalSec);
   byId('drill-score', HTMLElement).textContent = summaryRows[0]?.[1] ?? '0';
   const rows = byId('drill-rows', HTMLElement);
@@ -585,6 +636,7 @@ function showDrillSummary(): void {
 function beginDrill(): void {
   const seconds = drillSec();
   roundStartMs = performance.now();
+  roundPlannedSec = seconds;
   if (seconds === 0) {
     untimedRun = true;
     return;
