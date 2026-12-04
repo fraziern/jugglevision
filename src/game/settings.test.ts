@@ -87,6 +87,26 @@ describe('settings', () => {
     );
   });
 
+  it('a legacy radius that is out of range is clamped, and a non-number one is ignored', () => {
+    const legacy = (radiusFrac: unknown): Record<string, unknown> => {
+      const old: Record<string, unknown> = { ...full, radiusFrac };
+      delete old.presetRadii;
+      return old;
+    };
+    expect(parseSettings(JSON.stringify(legacy(9))).presetRadii.medium).toBe(0.25);
+    expect(parseSettings(JSON.stringify(legacy('x'))).presetRadii.medium).toBe(0.1);
+    expect(parseSettings(JSON.stringify(legacy(null))).presetRadii.medium).toBe(0.1);
+  });
+
+  it('parsing does not change the shared defaults', () => {
+    const got = parseSettings(null);
+    expect(got.presetRadii).toEqual({ easy: 0.15, medium: 0.1, hard: 0.06 });
+    expect(
+      parseSettings(JSON.stringify({ ...full, presetRadii: { easy: 0.2 } })).presetRadii.easy,
+    ).toBe(0.2);
+    expect(parseSettings(null).presetRadii.easy).toBe(0.15);
+  });
+
   it('reads a setup saved before presets had memory: its one radius becomes medium', () => {
     const old: Record<string, unknown> = { ...full, radiusFrac: 0.13 };
     delete old.presetRadii;

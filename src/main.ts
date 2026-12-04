@@ -27,7 +27,13 @@ import {
   minMarksForSuggestion,
   suggestSetup,
 } from './game/practice';
-import { isPresetId, presetIds, presetLabels, type PresetId } from './game/presets';
+import {
+  formatRadiusPercent,
+  isPresetId,
+  presetIds,
+  presetLabels,
+  type PresetId,
+} from './game/presets';
 import { drawApexMarks, drawCountdown } from './ui/practiceOverlay';
 import { AudioFeedback } from './ui/audioFeedback';
 import { drawFeedback } from './ui/feedbackOverlay';
@@ -310,13 +316,13 @@ radiusSlider.max = String(maxRadiusFrac * 100);
 // which is remembered. The options show each radius.
 const difficultySelect = byId('difficulty-select', HTMLSelectElement);
 for (const id of presetIds) difficultySelect.add(new Option(presetLabels[id], id));
-function showDifficulty(): void {
+function showDifficulty(moveSlider = true): void {
   for (const option of difficultySelect.options) {
     if (!isPresetId(option.value)) continue;
-    option.text = `${presetLabels[option.value]} (${(presetRadii[option.value] * 100).toFixed(1).replace(/.0$/, '')}%)`;
+    option.text = `${presetLabels[option.value]} (${formatRadiusPercent(presetRadii[option.value])})`;
   }
   difficultySelect.value = difficulty;
-  radiusSlider.value = String(presetRadii[difficulty] * 100);
+  if (moveSlider) radiusSlider.value = String(presetRadii[difficulty] * 100); // not mid-drag
 }
 showDifficulty();
 difficultySelect.addEventListener('change', () => {
@@ -330,7 +336,7 @@ difficultySelect.addEventListener('change', () => {
 radiusSlider.addEventListener('input', () => {
   targets.setRadiusFrac(Number(radiusSlider.value) / 100);
   presetRadii[difficulty] = targets.radiusFrac; // the slider sets the selected preset
-  showDifficulty();
+  showDifficulty(false);
   videoCanvas.draw();
   persistSoon();
 });

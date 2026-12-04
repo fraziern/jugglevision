@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { maxRadiusFrac, minRadiusFrac } from './targets';
 import {
   clampPresetRadius,
+  formatRadiusPercent,
   defaultPreset,
   defaultPresetRadii,
   isPresetId,
@@ -9,7 +9,7 @@ import {
   presetIds,
   presetLabels,
 } from './presets';
-import { defaultRadiusFrac } from './targets';
+import { defaultRadiusFrac, maxRadiusFrac, minRadiusFrac } from './targets';
 
 describe('presets', () => {
   it('start harder as the radius shrinks, inside the slider range, medium the app default', () => {
@@ -40,6 +40,14 @@ describe('presets', () => {
     expect(clampPresetRadius(0, 0.1)).toBe(minRadiusFrac);
     expect(clampPresetRadius('x', 0.1)).toBe(0.1);
     expect(clampPresetRadius(Number.NaN, 0.1)).toBe(0.1);
+  });
+
+  it('formats a radius as a percent without a trailing .0', () => {
+    expect(formatRadiusPercent(0.15)).toBe('15%');
+    expect(formatRadiusPercent(0.065)).toBe('6.5%');
+    expect(formatRadiusPercent(0.1)).toBe('10%');
+    expect(formatRadiusPercent(0.02)).toBe('2%');
+    expect(formatRadiusPercent(0.25)).toBe('25%');
   });
 
   it('parses saved radii one by one', () => {

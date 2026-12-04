@@ -31,6 +31,11 @@ export function isPresetId(value: unknown): value is PresetId {
   return presetIds.some((id) => id === value);
 }
 
+/** A radius as the menu shows it: 0.15 is "15%", 0.065 is "6.5%". */
+export function formatRadiusPercent(radiusFrac: number): string {
+  return `${(radiusFrac * 100).toFixed(1).replace(/.0$/, '')}%`;
+}
+
 /** A radius kept in the slider's range; the default for anything that is not a number. */
 export function clampPresetRadius(radiusFrac: unknown, fallback: number): number {
   return typeof radiusFrac === 'number' && Number.isFinite(radiusFrac)
