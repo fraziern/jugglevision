@@ -317,6 +317,8 @@ Goal: while juggling the screen shows only the video, the targets and their feed
 
 - **6.4 Score modes and breakout (*requested 2026-12-04*).** A Score menu in the drawer’s Display group switches the big score between **Points** (the default: the sum of throw scores) and **Hits only** (1 per throw whose apex is inside a target). Below it a breakout shows the score for the left and right targets as drawn on screen (it swaps with Mirror), then hits/throws and the streak. The mode is saved with the setup.
   *Built (2026-12-04):* `ScoreMode` and per-side `score` in `game/stats.ts`, `scoreboardText` in `ui/statsPanel.ts`, `scoreMode` in settings, the menu, `#score-breakout`. Not yet checked by hand.
+- **6.5 Practice and start from the video (*requested 2026-12-04*).** Dragging a target turns practice mode on (cancelling a countdown in progress); a click on the video (a press that moves under 5 px) while practice is on starts scoring, as the Start button does, with its countdown. Ignored while the pattern box is being edited.
+  *Built (2026-12-04):* pointer handlers in `main.ts`, `startScoring()`. Not yet checked by hand.
 
 ### Later
 - **Game layer** (D11): levels, timers, leaderboard — designed in a dedicated discussion, building on drills/stats.

@@ -491,7 +491,9 @@ byId('suggest-button', HTMLButtonElement).addEventListener('click', () => {
   persistSoon();
   videoCanvas.draw();
 });
-startButton.addEventListener('click', () => {
+/** Stops practice and counts down to scoring (the Start button, or a click on the video). */
+function startScoring(): void {
+  if (countdown.running) return;
   if (patternBox.box === null) {
     say('Draw a pattern box first');
     return;
@@ -526,6 +528,44 @@ startButton.addEventListener('click', () => {
   };
   step();
   countdownTimer = setInterval(step, 100);
+}
+startButton.addEventListener('click', startScoring);
+
+// On the video (SPEC 6.5): dragging a target turns practice on (you are moving the setup), and a
+// click starts scoring while practice is on. A press that moves more than a few px is a drag.
+const clickSlopPx = 5;
+let press: { x: number; y: number; moved: boolean; onTarget: boolean } | null = null;
+canvas.addEventListener('pointerdown', (e) => {
+  press =
+    e.button === 0
+      ? {
+          x: e.clientX,
+          y: e.clientY,
+          moved: false,
+          onTarget: targetInput.enabled && targets.dragging,
+        }
+      : null;
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (press === null || press.moved) return;
+  if (Math.hypot(e.clientX - press.x, e.clientY - press.y) <= clickSlopPx) return;
+  press.moved = true;
+  if (!press.onTarget) return;
+  if (countdown.running) {
+    stopCountdown(); // moving the setup cancels a start in progress
+    practiceStatus.textContent = '';
+  }
+  if (practiceToggle.checked) return;
+  practiceToggle.checked = true;
+  practiceToggle.dispatchEvent(new Event('change'));
+});
+canvas.addEventListener('pointerup', (e) => {
+  const click = press !== null && !press.moved && e.button === 0;
+  press = null;
+  if (click && practiceToggle.checked && !boxToggle.checked) startScoring();
+});
+canvas.addEventListener('pointercancel', () => {
+  press = null;
 });
 // Last, so the feedback is drawn over the targets.
 videoCanvas.addOverlay((ctx, view) => {
