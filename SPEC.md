@@ -302,6 +302,17 @@ Each step is small, self-contained, and ends with a **Done when** check that can
 - **5.7 PWA.** Manifest + service worker; works offline after first load (including the model).
   *Done when:* installable in Chrome/Edge; it launches offline.
 
+### M6 — Clean UI (*requested 2026-12-04*)
+
+Goal: while juggling the screen shows only the video, the targets and their feedback, a large score in a corner, and (once 5.4 exists) the drill countdown. Everything else is out of the way until needed. Decisions (2026-12-04): a dark UI only (a video app; the picture is the focus) built on CSS tokens; system fonts (no font downloads: nothing leaves the device); one amber accent that also marks the practice dots; no app title.
+
+- **6.1 Layout and hidden settings.** The stage fills the window. The toolbar becomes a settings drawer on the left, grouped (Source, Display, Targets, Practice, Detection, Session), that slides out when the mouse moves and slides away after about 2.5 s without movement; it stays while the pointer is over it or a control in it has focus (an open menu), and a drag on the canvas (drawing the box, moving the targets) does not summon it. A clip’s playback bar (play, seek, time, speed) slides up from the bottom the same way and only for a clip. The cursor hides with them. The "Juggle Targets" heading is removed. Short messages (targets set, no pattern box yet) appear as a toast, since the drawer is gone by then.
+  *Done when:* with the mouse still, only the video, targets, feedback and score are on screen; moving the mouse brings the drawer and playback bar in; every control that was in the toolbar is in the drawer and works.
+- **6.2 Tracker HUD toggle and score.** The tracker HUD (fps, timings, tracks) is off by default and toggled by a switch in the drawer and the `H` key, saved with the setup. The stats panel becomes a large score in the top-right corner (total points; below it hits/throws and the streak) shown while the targets are; the full stats move to the drawer’s Session group. A slot for the drill countdown is reserved at the top center (filled by 5.4).
+  *Done when:* the HUD shows only when switched on and the choice survives a reload; the score updates on each scored throw.
+- **6.3 Visual polish.** A token system (colors, radii, spacing, type scale), styled switches, sliders, menus and buttons with visible focus states, a glass-like drawer, a designed empty state (open a clip or use the camera) and drop target, motion that respects `prefers-reduced-motion`, and a layout that works from a phone-width window up.
+  *Done when:* checked by eye at 1280×720 and a narrow window, with and without a clip, with the drawer shown and hidden.
+
 ### Later
 - **Game layer** (D11): levels, timers, leaderboard — designed in a dedicated discussion, building on drills/stats.
 - MediaPipe Pose: auto pattern box + target placement from head/shoulder positions.
