@@ -44,6 +44,7 @@ import { drawApexMarks, drawCountdown } from './ui/practiceOverlay';
 import { AudioFeedback } from './ui/audioFeedback';
 import { drawFeedback } from './ui/feedbackOverlay';
 import { loadHistory, saveHistory } from './ui/historyStore';
+import { registerOfflineSupport } from './ui/offline';
 import { renderHistory } from './ui/historyView';
 import {
   addResult,
@@ -1282,3 +1283,7 @@ if (
   trackLog.clear();
   void activate(cameraSource, () => cameraSource.start());
 }
+
+registerOfflineSupport(() => {
+  toast.show('Ready to work offline');
+});
