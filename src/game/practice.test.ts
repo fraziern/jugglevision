@@ -6,8 +6,9 @@ import {
   defaultFadeSec,
   maxFadeSec,
   minFadeSec,
-  suggestTarget,
+  suggestSetup,
 } from './practice';
+import { centerXPx } from './patternBox';
 
 const box = { x1: 100, y1: 50, x2: 500, y2: 450 }; // 400 x 400, center line x = 300
 
@@ -56,34 +57,67 @@ describe('ApexMarks', () => {
   });
 });
 
-describe('suggestTarget', () => {
-  it('uses the distance from the center line, so marks on both sides count together', () => {
-    const marks = [
-      { xPx: 300 + 100, yPx: 100 },
-      { xPx: 300 - 100, yPx: 100 },
-      { xPx: 300 + 100, yPx: 100 },
-      { xPx: 300 - 100, yPx: 100 },
-    ];
-    expect(suggestTarget(box, marks)).toEqual({ xFrac: 0.5, yFrac: 0.125 });
+describe('suggestSetup', () => {
+  const ring = (cxPx: number, dxPx: number, yPx: number): { xPx: number; yPx: number }[] => [
+    { xPx: cxPx - dxPx, yPx },
+    { xPx: cxPx + dxPx, yPx },
+    { xPx: cxPx - dxPx + 2, yPx: yPx + 2 },
+    { xPx: cxPx + dxPx - 2, yPx: yPx - 2 },
+  ];
+
+  it('keeps a centered box and puts the target at the median distance and height', () => {
+    const got = suggestSetup(box, ring(300, 100, 100));
+    expect(got?.boxMoved).toBe(false);
+    expect(got?.box).toEqual(box);
+    expect(got?.target.xFrac).toBeCloseTo(0.5, 1);
+    expect(got?.target.yFrac).toBeCloseTo(0.125, 1);
   });
 
-  it('takes the median, so a stray throw does not move it', () => {
+  it('moves a box that is off to the side so its center line is the middle of the throws', () => {
+    // Throws centered at x = 200, 100 px each way, but the box center line is at x = 300.
+    const got = suggestSetup(box, ring(200, 100, 100));
+    expect(got?.boxMoved).toBe(true);
+    expect(got?.box).toEqual({ x1: 0, y1: 50, x2: 400, y2: 450 });
+    expect(centerXPx(got?.box ?? box)).toBeCloseTo(200, 0);
+    expect(got?.target.xFrac).toBeCloseTo(0.5, 1); // 100 px of a 200 px half width
+  });
+
+  it('the two targets then sit on the two clusters, not one between them', () => {
+    const marks = ring(200, 100, 100);
+    const got = suggestSetup(box, marks);
+    const cx = centerXPx(got?.box ?? box);
+    const dx = (got?.target.xFrac ?? 0) * 200;
+    expect(Math.abs(cx - dx - 100)).toBeLessThan(3);
+    expect(Math.abs(cx + dx - 300)).toBeLessThan(3);
+  });
+
+  it('handles uneven numbers of left and right throws', () => {
     const marks = [
-      { xPx: 400, yPx: 100 },
-      { xPx: 402, yPx: 102 },
-      { xPx: 398, yPx: 98 },
-      { xPx: 401, yPx: 101 },
-      { xPx: 100, yPx: 400 }, // a wild one
+      ...Array.from({ length: 7 }, () => ({ xPx: 150, yPx: 100 })),
+      ...Array.from({ length: 3 }, () => ({ xPx: 350, yPx: 100 })),
     ];
-    const t = suggestTarget(box, marks);
-    expect(t?.xFrac).toBeCloseTo(0.5, 1);
-    expect(t?.yFrac).toBeCloseTo(0.125, 1);
+    const got = suggestSetup(box, marks);
+    expect(centerXPx(got?.box ?? box)).toBeCloseTo(250, 0);
+  });
+
+  it('takes a median so a stray throw does not move it', () => {
+    const marks = [...ring(300, 100, 100), { xPx: 100, yPx: 400 }];
+    const got = suggestSetup(box, marks);
+    expect(got?.target.xFrac).toBeCloseTo(0.5, 1);
+    expect(got?.target.yFrac).toBeCloseTo(0.125, 1);
+  });
+
+  it('does not move the box for one column of throws', () => {
+    const marks = Array.from({ length: 6 }, (_, i) => ({ xPx: 420 + i, yPx: 100 }));
+    const got = suggestSetup(box, marks);
+    expect(got?.boxMoved).toBe(false);
+    expect(got?.target.xFrac).toBeCloseTo(0.6, 1);
   });
 
   it('is null with too few marks or a box without size', () => {
-    expect(suggestTarget(box, [{ xPx: 400, yPx: 100 }])).toBeNull();
+    expect(suggestSetup(box, [{ xPx: 400, yPx: 100 }])).toBeNull();
     const many = Array.from({ length: 5 }, () => ({ xPx: 400, yPx: 100 }));
-    expect(suggestTarget({ x1: 5, y1: 5, x2: 5, y2: 50 }, many)).toBeNull();
+    expect(suggestSetup({ x1: 5, y1: 5, x2: 5, y2: 50 }, many)).toBeNull();
   });
 });
 

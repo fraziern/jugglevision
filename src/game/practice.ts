@@ -76,22 +76,80 @@ const median = (values: readonly number[]): number => {
     : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
 };
 
+/** The left and right clusters of throws must be at least this many box widths apart to re-center the box. */
+const minClusterGapFrac = 0.1;
+
 /**
- * The target (see `Target`) at the middle of the practice apexes. The targets are mirror images
- * about the box's center line, so each mark counts by its distance from that line, whichever side
- * it is on; the height is the median. Null with too few marks or a box with no size.
+ * Splits x values into a left and a right group: two-means in one dimension, started at the
+ * midrange, so uneven numbers of throws on the two sides (or a few strays) do not shift the split
+ * the way a median split would.
  */
-export function suggestTarget(
+function splitInTwo(xs: readonly number[]): { left: number[]; right: number[] } {
+  let split = (Math.min(...xs) + Math.max(...xs)) / 2;
+  let left: number[] = [];
+  let right: number[] = [];
+  for (let i = 0; i < 20; i++) {
+    left = xs.filter((x) => x <= split);
+    right = xs.filter((x) => x > split);
+    if (left.length === 0 || right.length === 0) break;
+    const next = (mean(left) + mean(right)) / 2;
+    if (next === split) break;
+    split = next;
+  }
+  return { left, right };
+}
+
+const mean = (values: readonly number[]): number =>
+  values.reduce((a, b) => a + b, 0) / values.length;
+
+export interface SuggestedSetup {
+  /** The box, moved sideways so its center line is the middle of the throws (or unchanged). */
+  box: PatternBox;
+  /** The target for that box (see `Target`). */
+  target: { xFrac: number; yFrac: number };
+  /** True when the box was moved. */
+  boxMoved: boolean;
+}
+
+/**
+ * Where the box and target should be for these practice apexes. The targets are mirror images
+ * about the box’s center line, so that line has to be the middle of the pattern: if the box is
+ * drawn off to one side, one target would land between the left and right throws and its mirror
+ * far outside them. The marks are split into a left and a right group (`splitInTwo`); the
+ * middle of the pattern is halfway between the two groups’ medians, and the box moves sideways to
+ * put its center line there (a pattern with one column of throws keeps the box where it is). The
+ * target is then at the median distance from that line, at the median height. Null with too few
+ * marks or a box with no size.
+ */
+export function suggestSetup(
   box: PatternBox,
   marks: readonly { xPx: number; yPx: number }[],
-): { xFrac: number; yFrac: number } | null {
+): SuggestedSetup | null {
   const widthPx = box.x2 - box.x1;
   const heightPx = box.y2 - box.y1;
   if (marks.length < minMarksForSuggestion || !(widthPx > 0) || !(heightPx > 0)) return null;
-  const cx = centerXPx(box);
+  const { left, right } = splitInTwo(marks.map((m) => m.xPx));
+  let placed = box;
+  let boxMoved = false;
+  if (left.length > 0 && right.length > 0) {
+    const leftXPx = median(left);
+    const rightXPx = median(right);
+    if (rightXPx - leftXPx >= minClusterGapFrac * widthPx) {
+      const shiftPx = (leftXPx + rightXPx) / 2 - centerXPx(box);
+      if (shiftPx !== 0) {
+        placed = { x1: box.x1 + shiftPx, y1: box.y1, x2: box.x2 + shiftPx, y2: box.y2 };
+        boxMoved = true;
+      }
+    }
+  }
+  const cx = centerXPx(placed);
   const dxPx = median(marks.map((m) => Math.abs(m.xPx - cx)));
   const yPx = median(marks.map((m) => m.yPx));
-  return { xFrac: dxPx / (widthPx / 2), yFrac: (yPx - box.y1) / heightPx };
+  return {
+    box: placed,
+    target: { xFrac: dxPx / (widthPx / 2), yFrac: (yPx - placed.y1) / heightPx },
+    boxMoved,
+  };
 }
 
 /** A countdown on wall-clock milliseconds. */

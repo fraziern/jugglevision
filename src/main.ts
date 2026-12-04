@@ -25,7 +25,7 @@ import {
   Countdown,
   clampFadeSec,
   minMarksForSuggestion,
-  suggestTarget,
+  suggestSetup,
 } from './game/practice';
 import { drawApexMarks, drawCountdown } from './ui/practiceOverlay';
 import { AudioFeedback } from './ui/audioFeedback';
@@ -369,19 +369,21 @@ practiceToggle.addEventListener('change', () => {
 byId('suggest-button', HTMLButtonElement).addEventListener('click', () => {
   const box = patternBox.box;
   const marks = practiceMarks.active(lastFrameSec, trailFadeSec);
-  const place = box === null ? null : suggestTarget(box, marks);
-  if (place === null) {
+  const setup = box === null ? null : suggestSetup(box, marks);
+  if (setup === null) {
     practiceStatus.textContent =
       box === null
         ? 'Draw a pattern box first'
         : `Need ${String(minMarksForSuggestion)}+ practice throws (${String(marks.length)} so far)`;
     return;
   }
-  targets.setTarget(place);
+  // The targets mirror about the box's center line, so it has to be the middle of the throws.
+  if (setup.boxMoved) patternBox.setBox(setup.box);
+  targets.setTarget(setup.target);
   targetsToggle.checked = true;
   updateEditing();
   renderStats(); // the stats panel shows only while the targets do
-  practiceStatus.textContent = `Targets set from ${String(marks.length)} throws`;
+  practiceStatus.textContent = `Targets set from ${String(marks.length)} throws${setup.boxMoved ? ', box centered on them' : ''}`;
   persistSoon();
   videoCanvas.draw();
 });
