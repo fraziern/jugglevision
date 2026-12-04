@@ -115,7 +115,8 @@ export interface TrackManagerOptions {
    * Class gate (SPEC 2.6): a detection of a different identity class than the track's (its
    * majority class, once it has about 3 votes and 70% of them) is not matched to it, in the normal
    * pass and when a lost track looks for its ball. Only boxes scoring at least `classVetoScore`
-   * count; a box of no identity class (unknown) never vetoes. Needs `identityClasses`. Default off.
+   * count; a box of no identity class (unknown) never vetoes. Needs `identityClasses`. Off unless set here; `trackerOptionsForFrame` turns it on
+   * (the app default since 2026-12-03). A track without a majority class yet is not gated.
    */
   classGate?: boolean;
   /** Lowest box score whose class is believed by the class gate. Default 0.5. */

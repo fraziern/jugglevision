@@ -42,6 +42,29 @@ describe('findBlob', () => {
       const blob = findBlob(img, orange, 36, 50, { windowRadiusPx: 14 });
       expect(blob === null || Math.abs(blob.xPx - 30) > 10).toBe(true);
     });
+    it('finds the bright ball when the search starts near it', () => {
+      expect(findBlob(img, orange, 84, 50)?.xPx).toBeCloseTo(90, 0);
+    });
+    it('applies from 8° and 45° inclusive, not at 7° or 46°, and to hues given as 376°', () => {
+      const dim = (hueDeg: number) =>
+        findBlob(scene(100, 100, [[50, 50, 166, 70, 40]]), { hueDeg }, 52, 50, {
+          hueToleranceDeg: 180,
+        });
+      expect(dim(8)).toBeNull();
+      expect(dim(45)).toBeNull();
+      expect(dim(376)).toBeNull(); // 16°
+      expect(dim(7)).not.toBeNull();
+      expect(dim(46)).not.toBeNull();
+    });
+    it('a larger minValue wins; a smaller one cannot relax the floor', () => {
+      const dimImg = scene(100, 100, [[50, 50, 166, 70, 40]]);
+      expect(findBlob(dimImg, orange, 52, 50, { minValue: 0.3 })).toBeNull();
+      expect(findBlob(dimImg, orange, 52, 50, { minValue: 0.3, brightMinValue: 0 })).not.toBeNull();
+    });
+    it('takes custom hue ranges', () => {
+      const dimImg = scene(100, 100, [[50, 50, 166, 70, 40]]);
+      expect(findBlob(dimImg, orange, 52, 50, { brightHueRangesDeg: [[100, 120]] })).not.toBeNull();
+    });
     it('finds the dim blob when brightMinValue is 0', () => {
       const blob = findBlob(img, orange, 36, 50, { brightMinValue: 0 });
       expect(blob?.xPx).toBeCloseTo(30, 0);

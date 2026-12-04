@@ -35,7 +35,9 @@ export interface BlobOptions {
    * Minimum value for a track whose hue is in one of `brightHueRangesDeg` (default 8–45° and
    * 190–260°). Orange-red is skin’s hue (value 0.45–0.65 against an LED core above 0.9); blue is the
    * ball’s own glow cast on a shirt or wall, dimmer than the ball. Pure red and green are left alone
-   * (their balls are dimmer). Default 0.8; 0 turns it off.
+   * (their balls are dimmer). Default 0.8; 0 turns it off. It combines with `minValue` by taking the
+   * larger, so a lower `minValue` cannot relax it. Ranges are inclusive and do not wrap past 360°
+   * (give two ranges for one that straddles 0°).
    */
   brightMinValue?: number;
   brightHueRangesDeg?: readonly (readonly [number, number])[];

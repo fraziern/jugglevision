@@ -341,6 +341,10 @@ describe('TrackManager: late detections, colors, options', () => {
     expect(m.nextTrackId).toBe(8);
   });
 
+  it('trackerOptionsForFrame turns the class gate on', () => {
+    expect(trackerOptionsForFrame(720).classGate).toBe(true);
+  });
+
   it('trackerOptionsForFrame scales pixel options with the frame height', () => {
     const hd = trackerOptionsForFrame(720);
     const full = trackerOptionsForFrame(1080);
