@@ -56,6 +56,8 @@ const saved = loadSettings();
 mirrorToggle.checked = saved.mirror;
 /** The source of the last activation, or the saved one until something is chosen. */
 let lastSourceKind: SourceKind | null = saved.source;
+/** Declared here, before anything that can call `persistSoon` (enabling an editor fires `onChange`). */
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
 
 const fileSource = new VideoFileSource();
 const cameraSource = new CameraSource();
@@ -272,7 +274,6 @@ function currentSettings(): Settings {
     radiusFrac: targets.radiusFrac,
   };
 }
-let persistTimer: ReturnType<typeof setTimeout> | null = null;
 /** Saves the setup shortly after the last change: a drag changes it every pointer move. */
 function persistSoon(): void {
   if (persistTimer !== null) clearTimeout(persistTimer);
@@ -283,8 +284,6 @@ function persistNow(): void {
   persistTimer = null;
   saveSettings(currentSettings());
 }
-// persistTimer and persistSoon are used by handlers above this point: they only run on events,
-// after this module has finished loading, so the `let` is initialized by then.
 addEventListener('pagehide', persistNow);
 addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') persistNow(); // a mobile tab may be killed without pagehide
