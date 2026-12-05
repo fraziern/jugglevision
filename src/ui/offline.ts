@@ -5,26 +5,24 @@
  */
 export function registerOfflineSupport(onReady: () => void): void {
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
-  // After the page has loaded, so caching 40 MB does not compete with loading the model.
-  window.addEventListener(
-    'load',
-    () => {
-      navigator.serviceWorker
-        .register(`${import.meta.env.BASE_URL}sw.js`)
-        .then((registration) => {
-          // Already installed (even if this load bypassed it): a new version is an update, not news.
-          const firstInstall = registration.active === null;
-          registration.addEventListener('updatefound', () => {
-            const worker = registration.installing;
-            worker?.addEventListener('statechange', () => {
-              if (worker.state === 'installed' && firstInstall) onReady();
-            });
-          });
-        })
-        .catch(() => {
-          // No service worker (blocked, private mode, no HTTPS): the app just needs the network.
-        });
-    },
-    { once: true },
-  );
+  // After the page has loaded, so caching 50 MB does not compete with loading the model.
+  const start = (): void => {
+    void setUp(onReady);
+  };
+  if (document.readyState === 'complete') start();
+  else window.addEventListener('load', start, { once: true });
+}
+
+async function setUp(onReady: () => void): Promise<void> {
+  try {
+    // A worker already registered (even if this load bypassed it, as a shift-reload does) means a
+    // later "ready" is an update, not news. Asked before registering, so it cannot race the install.
+    const firstInstall = (await navigator.serviceWorker.getRegistration()) === undefined;
+    await navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`);
+    // Resolves once a worker is active, which for a first install is after everything is cached.
+    await navigator.serviceWorker.ready;
+    if (firstInstall) onReady();
+  } catch {
+    // No service worker (blocked, private mode, no HTTPS): the app just needs the network.
+  }
 }
