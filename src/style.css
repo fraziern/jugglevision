@@ -572,8 +572,12 @@ body {
   display: block;
 }
 
-.dash-grid {
-  stroke: rgb(255 255 255 / 6%);
+.dash-beat {
+  stroke: rgb(255 255 255 / 11%);
+}
+
+.dash-axis {
+  stroke: var(--muted);
 }
 
 .dash-center {

@@ -120,6 +120,7 @@ function charts(data: SeriesData): Chart[] {
 function draw(
   chart: Chart,
   endSec: number,
+  peakTimesSec: readonly number[],
   widthPx: number,
   heightPx: number,
   withAxis: boolean,
@@ -136,18 +137,20 @@ function draw(
     const clamped = Math.min(chart.yMax, Math.max(chart.yMin, v));
     return bottom - ((clamped - chart.yMin) / (chart.yMax - chart.yMin)) * (bottom - pad.top);
   };
-  for (const t of timeTicks(endSec)) {
-    svg.append(svgEl('line', { x1: x(t), x2: x(t), y1: pad.top, y2: bottom, class: 'dash-grid' }));
-    if (withAxis) {
-      const anchor = x(t) > widthPx - 30 ? 'end' : 'middle';
-      svg.append(
-        svgEl(
-          'text',
-          { x: x(t), y: heightPx - 5, 'text-anchor': anchor, class: 'dash-tick' },
-          formatClock(t),
-        ),
-      );
-    }
+  // Every peak of both circles, on every chart: their spacing shows the tempo.
+  for (const t of peakTimesSec) {
+    svg.append(svgEl('line', { x1: x(t), x2: x(t), y1: pad.top, y2: bottom, class: 'dash-beat' }));
+  }
+  for (const t of withAxis ? timeTicks(endSec) : []) {
+    const anchor = x(t) > widthPx - 30 ? 'end' : 'middle';
+    svg.append(
+      svgEl('line', { x1: x(t), x2: x(t), y1: bottom, y2: bottom + 4, class: 'dash-axis' }),
+      svgEl(
+        'text',
+        { x: x(t), y: heightPx - 5, 'text-anchor': anchor, class: 'dash-tick' },
+        formatClock(t),
+      ),
+    );
   }
   for (const rule of chart.rules) {
     const at = y(rule.at);
@@ -215,7 +218,9 @@ export function renderSeries(root: HTMLElement, data: SeriesData): () => void {
     item.append(el('i', undefined, className), document.createTextNode(text));
     legend.append(item);
   }
-  legend.append(el('span', 'units: target radii; dashed lines are ±1', 'muted'));
+  legend.append(
+    el('span', 'units: target radii; dashed lines are ±1; upright lines are peaks', 'muted'),
+  );
   head.append(el('h3', 'Over the round'), legend);
 
   const rows = charts(data).map((chart) => {
@@ -226,12 +231,13 @@ export function renderSeries(root: HTMLElement, data: SeriesData): () => void {
   });
   root.replaceChildren(head, ...rows.map((r) => r.row));
 
+  const peakTimesSec = data.throws.map((t) => t.tSec);
   return () => {
     rows.forEach(({ chart, holder }, i) => {
       const { clientWidth, clientHeight } = holder;
       if (clientWidth <= 0 || clientHeight <= 0) return;
       holder.replaceChildren(
-        draw(chart, data.endSec, clientWidth, clientHeight, i === rows.length - 1),
+        draw(chart, data.endSec, peakTimesSec, clientWidth, clientHeight, i === rows.length - 1),
       );
     });
   };
