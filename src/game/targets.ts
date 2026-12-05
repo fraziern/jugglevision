@@ -65,8 +65,12 @@ export function insideCircle(c: Circle, x: number, y: number, tolPx = 0): boolea
   return Math.hypot(x - c.xPx, y - c.yPx) <= c.radiusPx + tolPx;
 }
 
-/** A drag moves the circles, or (grabbed at the edge) resizes them about the grabbed center. */
+/**
+ * A drag moves the circles, or (grabbed at the edge) resizes them about the grabbed center, or
+ * (with Shift, anywhere) shifts both together by moving the box they hang on.
+ */
 type Drag =
+  | { mode: 'shift'; fromX: number; fromY: number; startBox: PatternBox; start: Target }
   | { mode: 'move'; grabDx: number; grabDy: number; start: Target }
   | { mode: 'resize'; centerXPx: number; centerYPx: number; start: Target };
 
@@ -83,8 +87,14 @@ export class TargetEditor {
   private frameWidthPx = 0;
   private frameHeightPx = 0;
 
-  /** `getBox` is the pattern box now, or null while there is none. */
-  constructor(private readonly getBox: () => PatternBox | null) {}
+  /**
+   * `getBox` is the pattern box now, or null while there is none. `moveBox` puts the box
+   * somewhere else (a shift-drag moves both targets by moving it); without it Shift does nothing.
+   */
+  constructor(
+    private readonly getBox: () => PatternBox | null,
+    private readonly moveBox: ((box: PatternBox) => void) | null = null,
+  ) {}
 
   /** The target, made on first use from the default (needs a box); null while there is no box. */
   get target(): Target | null {
@@ -139,9 +149,17 @@ export class TargetEditor {
 
   /**
    * Grabs the circle under the pointer. In its body, keeps the offset from the center so it does not
-   * jump; at its edge, resizes.
+   * jump; at its edge, resizes. With `shift`, grabs both circles wherever the pointer is.
    */
-  pointerDown(x: number, y: number, tolPx: number): void {
+  pointerDown(x: number, y: number, tolPx: number, shift = false): void {
+    if (shift) {
+      const startBox = this.getBox();
+      const start = this.target;
+      if (this.moveBox !== null && startBox !== null && start !== null) {
+        this.drag = { mode: 'shift', fromX: x, fromY: y, startBox, start };
+      }
+      return;
+    }
     const side = this.hover(x, y, tolPx);
     const pair = this.circles;
     const start = this.target;
@@ -156,6 +174,10 @@ export class TargetEditor {
     const drag = this.drag;
     const box = this.getBox();
     if (drag === null || box === null) return;
+    if (drag.mode === 'shift') {
+      this.shiftBy(drag, x - drag.fromX, y - drag.fromY);
+      return;
+    }
     const widthPx = box.x2 - box.x1;
     const heightPx = box.y2 - box.y1;
     if (drag.mode === 'resize') {
@@ -176,11 +198,28 @@ export class TargetEditor {
     };
   }
 
+  /** Moves the box the drag started with by (dx, dy), keeping it and both circle centers in the frame. */
+  private shiftBy(drag: Extract<Drag, { mode: 'shift' }>, dxPx: number, dyPx: number): void {
+    const { left, right } = targetCircles(drag.startBox, drag.start);
+    const b = drag.startBox;
+    const w = this.frameWidthPx;
+    const h = this.frameHeightPx;
+    const dx =
+      w > 0 ? clamp(dxPx, Math.max(-left.xPx, -b.x1), Math.min(w - right.xPx, w - b.x2)) : dxPx;
+    const dy =
+      h > 0 ? clamp(dyPx, Math.max(-left.yPx, -b.y1), Math.min(h - left.yPx, h - b.y2)) : dyPx;
+    this.moveBox?.({ x1: b.x1 + dx, y1: b.y1 + dy, x2: b.x2 + dx, y2: b.y2 + dy });
+  }
+
   /** Ends the drag. Returns true if the target moved. */
   pointerUp(): boolean {
     const drag = this.drag;
     this.drag = null;
     if (drag === null) return false;
+    if (drag.mode === 'shift') {
+      const box = this.getBox();
+      return box === null || box.x1 !== drag.startBox.x1 || box.y1 !== drag.startBox.y1;
+    }
     const t = this.targetValue;
     return (
       t === null ||
@@ -192,7 +231,8 @@ export class TargetEditor {
 
   /** Abandons the drag: the target goes back to where it started. */
   cancel(): void {
-    if (this.drag !== null) {
+    if (this.drag?.mode === 'shift') this.moveBox?.(this.drag.startBox);
+    else if (this.drag !== null) {
       // A move keeps a radius set meanwhile (the slider); a resize puts its own change back.
       if (this.drag.mode === 'resize') this.radiusFracValue = this.drag.start.radiusFrac;
       this.targetValue = { ...this.drag.start, radiusFrac: this.radiusFracValue };

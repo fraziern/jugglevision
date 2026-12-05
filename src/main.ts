@@ -27,6 +27,7 @@ import {
   Countdown,
   clampFadeSec,
   minMarksForSuggestion,
+  autoBox,
   suggestSetup,
 } from './game/practice';
 import {
@@ -353,7 +354,12 @@ boxInput.onChange = () => {
 };
 // The targets (SPEC 3.3) are derived from the box. One editor owns the pointer at a time: the box
 // while "Pattern box" is on, otherwise the targets.
-const targets = new TargetEditor(() => patternBox.box);
+const targets = new TargetEditor(
+  () => patternBox.box,
+  (box) => {
+    patternBox.setBox(box); // a shift-drag moves both targets by moving the box they hang on
+  },
+);
 const targetsToggle = byId('targets-toggle', HTMLInputElement);
 const radiusSlider = byId('radius-slider', HTMLInputElement);
 const targetInput = new TargetInput(canvas, targets, () => videoCanvas.mirrored);
@@ -707,19 +713,16 @@ practiceToggle.addEventListener('change', () => {
   videoCanvas.draw();
 });
 byId('suggest-button', HTMLButtonElement).addEventListener('click', () => {
-  const box = patternBox.box;
   const marks = practiceMarks.active(lastFrameSec, trailFadeSec);
+  // No box drawn (the usual start): one implied by the throws serves as the targets' frame.
+  const box = patternBox.box ?? autoBox(marks, patternBox.frameSize);
   const setup = box === null ? null : suggestSetup(box, marks);
   if (setup === null) {
-    say(
-      box === null
-        ? 'Draw a pattern box first'
-        : `Need ${String(minMarksForSuggestion)}+ practice throws (${String(marks.length)} so far)`,
-    );
+    say(`Need ${String(minMarksForSuggestion)}+ practice throws (${String(marks.length)} so far)`);
     return;
   }
   // The targets mirror about the box's center line, so it has to be the middle of the throws.
-  if (setup.boxMoved) patternBox.setBox(setup.box);
+  if (patternBox.box === null || setup.boxMoved) patternBox.setBox(setup.box);
   targets.setTarget(setup.target);
   targetsToggle.checked = true;
   updateEditing();
@@ -734,7 +737,7 @@ byId('suggest-button', HTMLButtonElement).addEventListener('click', () => {
 function startScoring(): void {
   if (countdown.running) return;
   if (patternBox.box === null) {
-    say('Draw a pattern box first');
+    say('Turn on Practice, throw a few, then Suggest targets');
     return;
   }
   cancelDrill(); // a new start replaces a round in progress

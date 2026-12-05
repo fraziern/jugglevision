@@ -102,6 +102,48 @@ function splitInTwo(xs: readonly number[]): { left: number[]; right: number[] } 
 const mean = (values: readonly number[]): number =>
   values.reduce((a, b) => a + b, 0) / values.length;
 
+/** A box around the throws is this many times as wide as the throws' own spread. */
+const autoBoxWidthPerSpread = 1.5;
+/** ... and this many times as tall as it is wide. */
+const autoBoxHeightPerWidth = 0.9;
+/** The median throw height sits this many box heights below the top edge. */
+const autoBoxMedianDown = 0.1;
+
+const quantile = (sorted: readonly number[], q: number): number =>
+  sorted[Math.min(sorted.length - 1, Math.max(0, Math.round(q * (sorted.length - 1))))] ?? 0;
+
+/**
+ * A pattern box implied by the practice throws, for when none was drawn (the setup flow no longer
+ * starts with drawing one): centered on the middle of the throws, 1.5 times their spread wide
+ * (10th to 90th percentile, so a stray apex does not stretch it), the median apex a tenth of its
+ * height below the top. The box is only the targets' reference frame, so it stays hidden; radius
+ * presets are fractions of its width. Null with too few throws or no spread.
+ */
+export function autoBox(
+  marks: readonly { xPx: number; yPx: number }[],
+  frame: { widthPx: number; heightPx: number },
+): PatternBox | null {
+  if (marks.length < minMarksForSuggestion || !(frame.widthPx > 0) || !(frame.heightPx > 0)) {
+    return null;
+  }
+  const xs = marks.map((m) => m.xPx).sort((a, b) => a - b);
+  const lowPx = quantile(xs, 0.1);
+  const highPx = quantile(xs, 0.9);
+  const cx = (lowPx + highPx) / 2;
+  // A box lies inside the frame (the editor clamps it); shrink about the center so that it stays
+  // the middle of the throws, and slide it vertically.
+  const halfWidthPx = Math.min(
+    ((highPx - lowPx) * autoBoxWidthPerSpread) / 2,
+    cx,
+    frame.widthPx - cx,
+  );
+  if (!(halfWidthPx > 0)) return null;
+  const heightPx = Math.min(2 * halfWidthPx * autoBoxHeightPerWidth, frame.heightPx);
+  const topWanted = median(marks.map((m) => m.yPx)) - autoBoxMedianDown * heightPx;
+  const top = Math.min(Math.max(topWanted, 0), frame.heightPx - heightPx);
+  return { x1: cx - halfWidthPx, x2: cx + halfWidthPx, y1: top, y2: top + heightPx };
+}
+
 export interface SuggestedSetup {
   /** The box, moved sideways so its center line is the middle of the throws (or unchanged). */
   box: PatternBox;

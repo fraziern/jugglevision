@@ -268,3 +268,64 @@ describe('TargetEditor', () => {
     expect(editor.target?.xFrac).toBe(0.5); // a bad place is ignored
   });
 });
+
+describe('TargetEditor shift-drag', () => {
+  const make = (): { editor: TargetEditor; box: () => PatternBox } => {
+    let current: PatternBox = box;
+    const editor = new TargetEditor(
+      () => current,
+      (b) => {
+        current = b;
+      },
+    );
+    editor.setFrame(W, H);
+    return { editor, box: () => current };
+  };
+
+  it('moves both circles together by moving the box, from anywhere', () => {
+    const { editor, box: boxNow } = make();
+    const before = editor.circles;
+    editor.pointerDown(10, 10, 4, true); // empty space, nowhere near a circle
+    editor.pointerMove(40, 30);
+    expect(editor.pointerUp()).toBe(true);
+    const after = editor.circles;
+    expect(boxNow()).toEqual({ x1: 130, y1: 70, x2: 530, y2: 470 });
+    expect(after?.left.xPx).toBeCloseTo((before?.left.xPx ?? 0) + 30);
+    expect(after?.right.xPx).toBeCloseTo((before?.right.xPx ?? 0) + 30);
+    expect(after?.left.yPx).toBeCloseTo((before?.left.yPx ?? 0) + 20);
+    // The spacing and the radius do not change.
+    expect((after?.right.xPx ?? 0) - (after?.left.xPx ?? 0)).toBeCloseTo(
+      (before?.right.xPx ?? 0) - (before?.left.xPx ?? 0),
+    );
+    expect(after?.left.radiusPx).toBeCloseTo(before?.left.radiusPx ?? 0);
+  });
+
+  it('keeps the box, and so the circles, inside the frame', () => {
+    const { editor, box: boxNow } = make();
+    editor.pointerDown(300, 200, 4, true);
+    editor.pointerMove(300 + 5000, 200 - 5000);
+    expect(boxNow()).toEqual({ x1: W - 400, y1: 0, x2: W, y2: 400 });
+    editor.pointerMove(300 - 5000, 200 + 5000);
+    expect(boxNow()).toEqual({ x1: 0, y1: H - 400, x2: 400, y2: H });
+  });
+
+  it('puts the box back on cancel, and does nothing without a way to move it', () => {
+    const { editor, box: boxNow } = make();
+    editor.pointerDown(300, 200, 4, true);
+    editor.pointerMove(350, 220);
+    editor.cancel();
+    expect(boxNow()).toEqual(box);
+    expect(editor.dragging).toBe(false);
+
+    const plain = new TargetEditor(() => box);
+    plain.setFrame(W, H);
+    plain.pointerDown(300, 200, 4, true);
+    expect(plain.dragging).toBe(false);
+  });
+
+  it('a shift press without movement reports no change', () => {
+    const { editor } = make();
+    editor.pointerDown(300, 200, 4, true);
+    expect(editor.pointerUp()).toBe(false);
+  });
+});

@@ -6,6 +6,7 @@ import {
   defaultFadeSec,
   maxFadeSec,
   minFadeSec,
+  autoBox,
   suggestSetup,
 } from './practice';
 import { centerXPx } from './patternBox';
@@ -142,5 +143,60 @@ describe('Countdown', () => {
     c.cancel();
     expect(c.running).toBe(false);
     expect(c.tick(10)).toBeNull();
+  });
+});
+
+describe('autoBox', () => {
+  const frame = { widthPx: 640, heightPx: 480 };
+  const throws = [
+    { xPx: 200, yPx: 100 },
+    { xPx: 400, yPx: 100 },
+    { xPx: 205, yPx: 104 },
+    { xPx: 395, yPx: 96 },
+    { xPx: 198, yPx: 102 },
+    { xPx: 402, yPx: 98 },
+  ];
+
+  it('is null with too few throws, no spread or no frame', () => {
+    expect(autoBox(throws.slice(0, 3), frame)).toBeNull();
+    expect(
+      autoBox(
+        Array.from({ length: 6 }, () => ({ xPx: 300, yPx: 100 })),
+        frame,
+      ),
+    ).toBeNull();
+    expect(autoBox(throws, { widthPx: 0, heightPx: 0 })).toBeNull();
+  });
+
+  it('is centered on the middle of the throws, wider than they are, median apex near the top', () => {
+    const box = autoBox(throws, frame);
+    expect(box).not.toBeNull();
+    if (box === null) return;
+    expect(Math.abs(centerXPx(box) - 300)).toBeLessThan(3);
+    expect(box.x2 - box.x1).toBeGreaterThan(200); // 1.5 times the ~200 px spread
+    expect(box.y2 - box.y1).toBeGreaterThan(0);
+    const heightPx = box.y2 - box.y1;
+    expect((100 - box.y1) / heightPx).toBeCloseTo(0.1, 1);
+  });
+
+  it('stays inside the frame and keeps the throws centered when it would stick out', () => {
+    const edge = throws.map((t) => ({ xPx: t.xPx - 150, yPx: t.yPx - 90 })); // near the top left
+    const box = autoBox(edge, frame);
+    expect(box).not.toBeNull();
+    if (box === null) return;
+    expect(box.x1).toBeGreaterThanOrEqual(0);
+    expect(box.y1).toBeGreaterThanOrEqual(0);
+    expect(box.x2).toBeLessThanOrEqual(frame.widthPx);
+    expect(box.y2).toBeLessThanOrEqual(frame.heightPx);
+    expect(Math.abs(centerXPx(box) - 150)).toBeLessThan(3);
+  });
+
+  it('feeds suggestSetup with a target at the throws', () => {
+    const box = autoBox(throws, frame);
+    expect(box).not.toBeNull();
+    if (box === null) return;
+    const got = suggestSetup(box, throws);
+    expect(got?.target.xFrac).toBeGreaterThan(0);
+    expect(got?.target.yFrac).toBeCloseTo(0.1, 1);
   });
 });

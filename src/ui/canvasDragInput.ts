@@ -33,7 +33,8 @@ export interface DragEditor {
   cursorAt(xPx: number, yPx: number, tolPx: number, mirrored: boolean): string;
   /** The cursor while enabled and not over anything. */
   readonly idleCursor: string;
-  pointerDown(xPx: number, yPx: number, tolPx: number): void;
+  /** `shift`: Shift was held when the button went down. */
+  pointerDown(xPx: number, yPx: number, tolPx: number, shift: boolean): void;
   pointerMove(xPx: number, yPx: number): void;
   pointerUp(): void;
   /** Abandons a drag in progress. */
@@ -114,7 +115,7 @@ export class CanvasDragInput {
     if (p === null) return;
     this.activePointerId = e.pointerId;
     this.canvas.setPointerCapture(e.pointerId);
-    this.editor.pointerDown(p.xPx, p.yPx, p.tolPx);
+    this.editor.pointerDown(p.xPx, p.yPx, p.tolPx, e.shiftKey);
     this.onChange();
   };
 
