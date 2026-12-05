@@ -1287,6 +1287,13 @@ if (
   void activate(cameraSource, () => cameraSource.start());
 }
 
+// A first run (no saved setup, so no box for the targets to hang on) starts in practice mode: the
+// next step is to throw a few and click Suggest targets.
+if (saved.box === null) {
+  practiceToggle.checked = true;
+  practiceToggle.dispatchEvent(new Event('change'));
+}
+
 registerOfflineSupport(() => {
   toast.show('Ready to work offline');
 });
