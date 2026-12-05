@@ -6,7 +6,7 @@ import { RoiClient } from './capture/roiClient';
 import { VideoFileSource } from './capture/videoFileSource';
 import { WorkerDetector } from './detect/workerDetector';
 import { DetectionController } from './ui/detectionController';
-import { availableModels } from './detect/models';
+import { detectorModels } from './detect/models';
 import { drawDetections } from './ui/detectionOverlay';
 import { drawTracks } from './ui/trackOverlay';
 import { drawFeedbackTrails } from './ui/feedbackTrail';
@@ -289,7 +289,7 @@ const detection = new DetectionController(
   },
   new WorkerDetector(),
   import.meta.env.BASE_URL,
-  availableModels(import.meta.env.DEV),
+  detectorModels,
 );
 
 // Main-thread (JS) time spent per frame, incl. HUD writes. GPU work from drawImage is

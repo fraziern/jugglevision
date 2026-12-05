@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DetectionResult, Detector, DetectorConfig, DetectorReady } from '../detect/detector';
 import { DetectorResetError } from '../detect/workerDetector';
 import { DetectionController } from './detectionController';
-import { availableModels } from '../detect/models';
+import { detectorModels } from '../detect/models';
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -89,9 +89,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** Starts on yolo26n-320 (the dev default is ball-416) unless told otherwise. */
+/** Starts on yolo26n-320 (the app's default is ball-416) unless told otherwise. */
 function setup(
-  models = availableModels(true),
+  models = detectorModels,
   startModel = 'yolo26n-320',
 ): {
   controller: DetectionController;
@@ -161,12 +161,12 @@ describe('DetectionController', () => {
     expect(controller.hudLines().find(([label]) => label === 'balls')?.[1]).toBe('2');
   });
 
-  it('the fine-tuned ball model loads from fixtures-private and counts every class as a ball', async () => {
+  it('the fine-tuned ball model loads from models/ and counts every class as a ball', async () => {
     const { controller, detector, video, modelSelect } = await readyController();
     modelSelect.value = 'ball-416';
     modelSelect.dispatchEvent(new Event('change'));
     expect(detector.configs[1]).toMatchObject({
-      modelUrl: '/fixtures-private/models/ball-416.onnx',
+      modelUrl: '/models/ball-416.onnx',
       inputSizePx: 416,
       classIds: null,
       mergeAcrossClasses: true,
@@ -185,10 +185,18 @@ describe('DetectionController', () => {
     expect(controller.hudLines().find(([label]) => label === 'balls')?.[1]).toBe('4');
   });
 
-  it('a production build offers only the public models', () => {
-    const { modelSelect } = setup(availableModels(false));
+  it('offers the ball models and the pretrained ones', () => {
+    const { modelSelect } = setup(detectorModels);
     const ids = [...modelSelect.options].map((o) => o.value);
-    expect(ids).toEqual(['off', 'yolo26n-320', 'yolo26n-416', 'yolo11n-320', 'yolo11n-416']);
+    expect(ids).toEqual([
+      'off',
+      'ball-416',
+      'ball-320',
+      'yolo26n-320',
+      'yolo26n-416',
+      'yolo11n-320',
+      'yolo11n-416',
+    ]);
   });
 
   it('the class menu filters a COCO model but not the ball model (every class is a ball)', async () => {
@@ -396,10 +404,10 @@ describe('DetectionController', () => {
       },
       new FakeDetector(),
       '/',
-      availableModels(true),
+      detectorModels,
     );
     expect(menu.value).toBe('ball-416');
-    const { controller, detector } = setup(availableModels(true), 'ball-416');
+    const { controller, detector } = setup(detectorModels, 'ball-416');
 
     // Fallback: WebGPU was asked for, WASM came up, so ball-320 replaces ball-416.
     const configuring = controller.configure();
@@ -415,7 +423,7 @@ describe('DetectionController', () => {
   });
 
   it('WASM chosen in the menu loads the WASM variant directly', async () => {
-    const { controller, detector, backendSelect } = setup(availableModels(true), 'ball-416');
+    const { controller, detector, backendSelect } = setup(detectorModels, 'ball-416');
     backendSelect.value = 'wasm';
     const configuring = controller.configure();
     expect(detector.configs[0]?.modelUrl).toMatch(/ball-320\.onnx$/);
@@ -428,7 +436,7 @@ describe('DetectionController', () => {
   it('keeps ball-416 when its WASM variant fails to load', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
-      const { controller, detector, modelSelect } = setup(availableModels(true), 'ball-416');
+      const { controller, detector, modelSelect } = setup(detectorModels, 'ball-416');
       const configuring = controller.configure();
       detector.inits[0]?.resolve({ ...readyInfo, backend: 'wasm', fallbackReason: 'no adapter' });
       await flush();
@@ -450,7 +458,7 @@ describe('DetectionController', () => {
   it('a new configuration during the WASM variant load wins', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
-      const { controller, detector, modelSelect } = setup(availableModels(true), 'ball-416');
+      const { controller, detector, modelSelect } = setup(detectorModels, 'ball-416');
       const first = controller.configure();
       detector.inits[0]?.resolve({ ...readyInfo, backend: 'wasm', fallbackReason: 'no adapter' });
       await flush();

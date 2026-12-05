@@ -7,7 +7,7 @@
 import type { Backend } from '../detect/detector';
 import { computeLetterbox } from '../detect/letterbox';
 import {
-  availableModels,
+  detectorModels,
   ballClassIds,
   isBallClass,
   modelUrl,
@@ -46,7 +46,7 @@ const el = {
   video: byId('video', HTMLVideoElement),
 };
 
-const models = availableModels(import.meta.env.DEV);
+const models = detectorModels;
 const modelBoxes = new Map<string, HTMLInputElement>();
 for (const model of models) {
   const label = document.createElement('label');

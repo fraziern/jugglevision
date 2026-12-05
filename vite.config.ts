@@ -13,7 +13,7 @@ export default defineConfig({
     gitVersionPlugin(import.meta.dirname),
     // Offline use (SPEC 5.7). The model cached on install is the default one in src/detect/models.ts
     // (defaultModelId); the other models are cached when first used.
-    pwaPlugin({ precacheModels: ['models/yolo26n-320.onnx'] }),
+    pwaPlugin({ precacheModels: ['models/ball-416.onnx', 'models/ball-320.onnx'] }),
   ],
   worker: { format: 'es' },
   test: {

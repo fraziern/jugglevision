@@ -76,7 +76,7 @@ export class DetectionController {
     private readonly el: DetectionControlsElements,
     private readonly detector: Detector,
     private readonly baseUrl: string,
-    /** The models to offer (availableModels: private ones only in dev). */
+    /** The models to offer. */
     private readonly models: readonly DetectorModel[],
   ) {
     for (const model of models) {
