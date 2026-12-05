@@ -72,6 +72,13 @@ describe('tempoOf', () => {
     expect(new Set(t.series.map((p) => p.run)).size).toBeGreaterThan(2);
   });
 
+  it('counts balls thrown together as one beat', () => {
+    const pairs = steady(0, 10).flatMap((t) => [t, { ...t, tSec: t.tSec + 0.01 }]);
+    const t = tempoOf(pairs);
+    expect(t.averageBpm).toBeCloseTo(120);
+    expect(t.maxBpm).toBeCloseTo(120);
+  });
+
   it('shows only the average without a long enough run, and nothing without a gap', () => {
     const short = tempoOf(steady(0, 4));
     expect(short.averageBpm).toBeCloseTo(120);
@@ -97,7 +104,7 @@ describe('previousRounds', () => {
   it('averages the newest five of the same length and level', () => {
     const history = [1000, 100, 200, 300, 400, 500].map((p) => record(p));
     history.push(record(9999, 30), { ...record(9999), difficulty: 'hard' });
-    expect(previousRounds(history, 60, 'medium')).toEqual({
+    expect(previousRounds(history, 60, 'medium', 60)).toEqual({
       rounds: 5,
       points: 300,
       accuracy: 0.5,
@@ -106,8 +113,14 @@ describe('previousRounds', () => {
     });
   });
 
+  it('leaves out earlier rounds ended early, and the points of one cut short now', () => {
+    const history = [record(100), { ...record(5), durationSec: 5 }];
+    expect(previousRounds(history, 60, 'medium', 60)).toMatchObject({ rounds: 1, points: 100 });
+    expect(previousRounds(history, 60, 'medium', 5)).toMatchObject({ rounds: 1, points: null });
+  });
+
   it('does not compare the totals of untimed runs, and is null with nothing alike', () => {
-    expect(previousRounds([record(100, 0)], 0, 'medium')?.points).toBeNull();
-    expect(previousRounds([record(100)], 90, 'medium')).toBeNull();
+    expect(previousRounds([record(100, 0)], 0, 'medium', 40)?.points).toBeNull();
+    expect(previousRounds([record(100)], 90, 'medium', 90)).toBeNull();
   });
 });

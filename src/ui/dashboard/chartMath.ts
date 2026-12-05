@@ -27,10 +27,10 @@ export function timeGradient(): string {
 }
 
 export interface Rect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
+  xPx: number;
+  yPx: number;
+  widthPx: number;
+  heightPx: number;
 }
 
 /** The least share of the frame's width the scatter shows. */
@@ -55,25 +55,31 @@ export function cropRect(
     xs.push(c.xPx - c.radiusPx, c.xPx + c.radiusPx);
     ys.push(c.yPx - c.radiusPx, c.yPx + c.radiusPx);
   }
-  if (xs.length === 0) return { x: 0, y: 0, w: widthPx, h: heightPx };
+  if (xs.length === 0) return { xPx: 0, yPx: 0, widthPx, heightPx };
   const x1 = Math.min(...xs);
   const x2 = Math.max(...xs);
   const y1 = Math.min(...ys);
   const y2 = Math.max(...ys);
   const marginPx = cropMarginFrac * Math.max(x2 - x1, y2 - y1);
   const aspect = widthPx / heightPx;
-  const w = Math.min(
+  const cropWidthPx = Math.min(
     widthPx,
     Math.max(x2 - x1 + 2 * marginPx, (y2 - y1 + 2 * marginPx) * aspect, minCropFrac * widthPx),
   );
-  const h = w / aspect;
+  const cropHeightPx = cropWidthPx / aspect;
   const inside = (v: number, max: number): number => Math.min(Math.max(v, 0), Math.max(0, max));
   return {
-    x: inside((x1 + x2) / 2 - w / 2, widthPx - w),
-    y: inside((y1 + y2) / 2 - h / 2, heightPx - h),
-    w,
-    h,
+    xPx: inside((x1 + x2) / 2 - cropWidthPx / 2, widthPx - cropWidthPx),
+    yPx: inside((y1 + y2) / 2 - cropHeightPx / 2, heightPx - cropHeightPx),
+    widthPx: cropWidthPx,
+    heightPx: cropHeightPx,
   };
+}
+
+/** The SVG viewBox showing `crop` of a frame drawn mirrored or not (the crop is unmirrored). */
+export function viewBoxOf(crop: Rect, frameWidthPx: number, mirrored: boolean): string {
+  const leftPx = mirrored ? frameWidthPx - crop.xPx - crop.widthPx : crop.xPx;
+  return [leftPx, crop.yPx, crop.widthPx, crop.heightPx].map(String).join(' ');
 }
 
 /** The smallest and largest half-range of the offset graphs, in target radii. */
@@ -86,7 +92,7 @@ const maxExtent = 8;
  */
 export function offsetExtent(values: readonly number[]): number {
   const sorted = values.map(Math.abs).sort((a, b) => a - b);
-  const p95 = sorted[Math.floor(0.95 * (sorted.length - 1))] ?? 0;
+  const p95 = sorted[Math.ceil(0.95 * (sorted.length - 1))] ?? 0;
   return Math.min(maxExtent, Math.max(minExtent, Math.ceil(p95 * 1.1 * 2) / 2));
 }
 

@@ -33,7 +33,10 @@ interface Chart {
   empty: string;
 }
 
-function offsetPoints(throws: readonly RoundThrow[], value: (t: RoundThrow) => number): Point[] {
+export function offsetPoints(
+  throws: readonly RoundThrow[],
+  value: (t: RoundThrow) => number,
+): Point[] {
   let run = 0;
   let last: RoundThrow | null = null;
   return [...throws]

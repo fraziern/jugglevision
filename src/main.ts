@@ -565,7 +565,7 @@ const drillSec = (): number => parseDrillSec(Number(drillSelect.value));
 drillSelect.addEventListener('change', persistSoon);
 const drillClock = new Countdown();
 let drillTimerId: ReturnType<typeof setInterval> | null = null;
-/** The round is over and its summary is up: throws are not scored until it is closed. */
+/** The round is over and its dashboard is up: throws are not scored until it is closed. */
 let drillOver = false;
 let drillEndTimer: ReturnType<typeof setTimeout> | null = null;
 let drillLastStepMs = 0;
@@ -573,7 +573,7 @@ let drillLastStepMs = 0;
 const drillGraceMs = 400;
 /** One beep a second from this many seconds left (3, 2, 1), then a longer one at zero. */
 const drillBeepFromSec = 3;
-/** An untimed run is on: a click on the video stops it (and shows the card). */
+/** An untimed run is on: a click on the video stops it (and shows the dashboard). */
 let untimedRun = false;
 const timerEl = byId('timer', HTMLElement);
 const drillSummaryEl = byId('drill-summary', HTMLElement);
@@ -597,7 +597,7 @@ function cancelDrill(): void {
   dashboard.clear();
   fadeRingsTo(1);
 }
-/** The clock hit zero: a final tone now, and the card once the last throws have been scored. */
+/** The clock hit zero: a final tone now, and the dashboard once the last throws have been scored. */
 function endDrill(fullSec?: number): void {
   // The round's length when its clock ran out, else how long it ran before a click ended it.
   roundTotalSec = fullSec ?? (performance.now() - roundStartMs) / 1000;
@@ -606,12 +606,12 @@ function endDrill(fullSec?: number): void {
   audio.playEnd();
   drillEndTimer = setTimeout(showDrillSummary, drillGraceMs);
 }
-/** When the round (or untimed run) began, and how long it lasted: the card's time row. */
+/** When the round (or untimed run) began, and how long it lasted: the dashboard's time. */
 let roundStartMs = 0;
 let roundTotalSec = 0;
 /** The length the round was set to, 0 for an untimed run. */
 let roundPlannedSec = 0;
-/** The level the round began at (the setting may change before the card shows). */
+/** The level the round began at (the setting may change before the dashboard shows). */
 let roundDifficulty: PresetId = difficulty;
 /** The saved rounds (SPEC 5.6), oldest first. */
 let history = loadHistory();
@@ -661,6 +661,7 @@ function showDrillSummary(): void {
     },
     stillUrl: roundStill?.canvas.toDataURL('image/jpeg', 0.85) ?? null,
   });
+  roundStill = null; // the dashboard holds its own copy
   byId('drill-again', HTMLButtonElement).focus(); // so the keyboard can reach the dashboard
   videoCanvas.draw();
 }
@@ -710,9 +711,25 @@ function closeDrill(): void {
   resetStats();
 }
 byId('drill-close', HTMLButtonElement).addEventListener('click', closeDrill);
-drillSummaryEl.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closeDrill();
-});
+// The dashboard is modal. On the window, in the capture phase: a click on a chart leaves the focus
+// on the page, and nothing behind (the drawer, the playback keys) may get Escape, Tab or Space.
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (drillSummaryEl.hidden) return;
+    if (e.key === 'Escape') {
+      closeDrill();
+    } else if (e.key === 'Tab') {
+      const again = byId('drill-again', HTMLButtonElement);
+      (document.activeElement === again ? byId('drill-close', HTMLButtonElement) : again).focus();
+    } else if (e.code !== 'Space' || e.target instanceof HTMLButtonElement) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  },
+  true,
+);
 const practiceLabel = byId('practice-label', HTMLElement);
 /** The large "Practice Mode" label on the stage, shown while practice is on. */
 function showPracticeLabel(): void {
@@ -821,7 +838,7 @@ canvas.addEventListener('pointermove', (e) => {
 });
 /** What a click on the video does (and Space with the camera): start, cancel a start, or end a run. */
 function runAction(): void {
-  if (drillEndTimer !== null) return; // the round just ended: the card is about to show
+  if (drillEndTimer !== null) return; // the round just ended: the dashboard is about to show
   if (countdown.running) {
     // A click during the Start countdown cancels it, and the round that would follow.
     stopCountdown();
@@ -832,7 +849,7 @@ function runAction(): void {
   // Practice or not: a click starts a run, unless one is starting.
   if (boxToggle.checked) return;
   if (untimedRun || drillClock.running)
-    endDrill(); // a run or a timed round in progress: the click ends it (and shows the card)
+    endDrill(); // a run or a timed round in progress: the click ends it (and shows the dashboard)
   else startScoring();
 }
 canvas.addEventListener('pointerup', (e) => {
@@ -854,7 +871,7 @@ window.addEventListener(
     ) {
       return;
     }
-    if (!historyDialog.hidden || !drillSummaryEl.hidden) return; // a card is up: not behind it
+    if (!historyDialog.hidden || !drillSummaryEl.hidden) return; // a dialog is up: not behind it
     const t = e.target;
     if (t instanceof HTMLButtonElement || t instanceof HTMLSelectElement) return;
     if (t instanceof HTMLTextAreaElement) return;
@@ -1011,7 +1028,7 @@ scheduler.onFrame((frame) => {
 function scorePeaks(tSec: number): { tSec: number }[] {
   const peaks = peakDetector.update(tSec, tracker.tracks, tracker.gravityPxPerS2);
   const pair = targets.circles;
-  // Not during the Start countdown (a round's Again), and not once the round's card is up.
+  // Not during the Start countdown (a round's Again), and not once the round's dashboard is up.
   const scoring =
     pair !== null &&
     targetsToggle.checked &&

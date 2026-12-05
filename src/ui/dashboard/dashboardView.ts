@@ -60,7 +60,7 @@ export class Dashboard {
       endSec,
       sides,
       tempo,
-      previous: previousRounds(data.history, data.plannedSec, data.difficulty),
+      previous: previousRounds(data.history, data.plannedSec, data.difficulty, data.durationSec),
     });
     this.drawSeries = renderSeries(series, { throws: data.throws, endSec, tempo, sides });
     this.observer?.disconnect();
