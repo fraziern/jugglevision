@@ -329,15 +329,9 @@ mirrorToggle.addEventListener('change', () => {
   persistSoon();
   renderStats(); // the circles swap sides on screen
 });
-/**
- * The detector boxes and the tracker's trails and rings are debugging aids: shown with the tracker
- * HUD, or in practice mode (to see what is being picked up while setting the targets), never
- * during a round. (Read from the page, not `practiceToggle`, which is declared further down and
- * may not exist yet when a first draw happens at load.)
- */
+/** The detector boxes and the tracker's trails and rings are debug drawing: only with the tracker HUD. */
 function showTrackerAids(): boolean {
-  const practiceOn = document.querySelector<HTMLInputElement>('#practice-toggle')?.checked === true;
-  return hudToggle.checked || practiceOn;
+  return hudToggle.checked;
 }
 videoCanvas.addOverlay((ctx, view) => {
   if (showTrackerAids()) drawDetections(ctx, view, detection.detections, detection.currentModel);
