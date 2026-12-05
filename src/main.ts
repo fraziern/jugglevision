@@ -329,19 +329,25 @@ mirrorToggle.addEventListener('change', () => {
   persistSoon();
   renderStats(); // the circles swap sides on screen
 });
+/**
+ * The detector boxes and the tracker's trails and rings are debugging aids: shown with the tracker
+ * HUD, or in practice mode (to see what is being picked up while setting the targets), never
+ * during a round. (Read from the page, not `practiceToggle`, which is declared further down and
+ * may not exist yet when a first draw happens at load.)
+ */
+function showTrackerAids(): boolean {
+  const practiceOn = document.querySelector<HTMLInputElement>('#practice-toggle')?.checked === true;
+  return hudToggle.checked || practiceOn;
+}
 videoCanvas.addOverlay((ctx, view) => {
-  drawDetections(ctx, view, detection.detections, detection.currentModel);
+  if (showTrackerAids()) drawDetections(ctx, view, detection.detections, detection.currentModel);
 });
 // The feedback trails (SPEC 5.5): their own overlay, for the player; the look is the Trails menu.
 videoCanvas.addOverlay((ctx, view) => {
   drawFeedbackTrails(ctx, view, tracker.tracks, trailStyle);
 });
-// The tracker's trails and rings are debug drawing: shown in practice mode or with the tracker HUD.
-// (Read from the page, not `practiceToggle`, which is declared further down and may not exist yet
-// when a first draw happens at load.)
 videoCanvas.addOverlay((ctx, view) => {
-  const practiceOn = document.querySelector<HTMLInputElement>('#practice-toggle')?.checked === true;
-  if (hudToggle.checked || practiceOn) drawTracks(ctx, view, tracker.tracks);
+  if (showTrackerAids()) drawTracks(ctx, view, tracker.tracks);
 });
 // The pattern box (SPEC 3.2) lives in unmirrored video pixels and outlasts a source switch: a
 // frame of another size scales it, and hiding it (the toggle) does not clear it.
