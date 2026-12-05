@@ -22,23 +22,6 @@
       <div id="practice-label" class="practice-label" hidden>Practice Mode</div>
       <div id="timer" class="timer mono" hidden></div>
       <div
-        id="drill-summary"
-        class="drill-summary"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Round complete"
-        hidden
-      >
-        <h2>Round complete</h2>
-        <div id="drill-score" class="drill-score"></div>
-        <div id="drill-score-label" class="drill-score-label"></div>
-        <dl id="drill-rows" class="drill-rows mono"></dl>
-        <div class="buttons">
-          <button id="drill-again" type="button" class="primary">Again</button>
-          <button id="drill-close" type="button">Close</button>
-        </div>
-      </div>
-      <div
         id="history-dialog"
         class="drill-summary history-dialog"
         role="dialog"
@@ -59,6 +42,25 @@
       </div>
       <p id="toast" class="toast" role="status" aria-live="polite" hidden></p>
     </main>
+
+    <!-- The round dashboard (SPEC 5.8): outside the stage, so it lies over the drawer and playback bar. -->
+    <div
+      id="drill-summary"
+      class="dashboard"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Round complete"
+      hidden
+    >
+      <header class="dash-header">
+        <h2>Round complete</h2>
+        <div class="buttons">
+          <button id="drill-again" type="button" class="primary">Again</button>
+          <button id="drill-close" type="button">Close</button>
+        </div>
+      </header>
+      <div id="dashboard-body" class="dash-body"></div>
+    </div>
 
     <aside id="settings" class="drawer" aria-label="Settings">
       <section class="group">

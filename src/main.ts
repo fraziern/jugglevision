@@ -39,6 +39,9 @@ import {
 } from './game/presets';
 import { drillLabel, drillLengthsSec, formatClock, parseDrillSec } from './game/drill';
 import { addRecord, type RoundRecord } from './game/history';
+import { RoundTimeline, roundThrow, type RoundThrow } from './game/roundLog';
+import { Dashboard } from './ui/dashboard/dashboardView';
+import { captureStill, type Still } from './ui/stillCapture';
 import { ChromeReveal } from './ui/chromeReveal';
 import { Toast } from './ui/toast';
 import { drawApexMarks, drawCountdown } from './ui/practiceOverlay';
@@ -55,13 +58,7 @@ import {
   type ScoreMode,
   type StatsSummary,
 } from './game/stats';
-import {
-  drillSummaryRows,
-  formatRows,
-  scoreboardText,
-  screenSide,
-  statsRows,
-} from './ui/statsPanel';
+import { formatRows, scoreboardText, screenSide, statsRows } from './ui/statsPanel';
 import { downloadTextFile } from './ui/downloadFile';
 import { TrackLog } from './track/trackLog';
 import { LiveErrorMeter } from './track/liveError';
@@ -164,6 +161,9 @@ let lastResultText = '–';
 const peakCounts = { hit: 0, miss: 0, low: 0, off: 0 };
 /** Session stats (SPEC 3.6): reset by the button, a new source, and a clip's seek or loop. */
 let stats = emptyStats();
+/** The scored throws behind `stats`, for the round dashboard (SPEC 5.8); cleared with them. */
+let roundThrows: RoundThrow[] = [];
+const roundTimeline = new RoundTimeline();
 const statsPanel = byId('stats-panel', HTMLElement);
 const statsText = byId('stats-text', HTMLPreElement);
 const scoreValue = byId('score-value', HTMLElement);
@@ -208,6 +208,7 @@ function renderStats(): void {
 }
 function resetStats(): void {
   stats = emptyStats();
+  roundThrows = [];
   renderStats();
 }
 byId('stats-reset', HTMLButtonElement).addEventListener('click', resetStats);
@@ -576,6 +577,11 @@ const drillBeepFromSec = 3;
 let untimedRun = false;
 const timerEl = byId('timer', HTMLElement);
 const drillSummaryEl = byId('drill-summary', HTMLElement);
+const dashboard = new Dashboard(byId('dashboard-body', HTMLElement));
+/** The frame at the start of the round, behind the dashboard's peaks. */
+let roundStill: Still | null = null;
+/** Seconds of footage the round covered when it ended. */
+let roundEndSec = 0;
 /** Ends the clock and clears the timer and the summary, without scoring. */
 function cancelDrill(): void {
   drillClock.cancel();
@@ -588,12 +594,14 @@ function cancelDrill(): void {
   timerEl.hidden = true;
   timerEl.classList.remove('low');
   drillSummaryEl.hidden = true;
+  dashboard.clear();
   fadeRingsTo(1);
 }
 /** The clock hit zero: a final tone now, and the card once the last throws have been scored. */
 function endDrill(fullSec?: number): void {
   // The round's length when its clock ran out, else how long it ran before a click ended it.
   roundTotalSec = fullSec ?? (performance.now() - roundStartMs) / 1000;
+  roundEndSec = roundTimeline.elapsedSec;
   cancelDrill();
   audio.playEnd();
   drillEndTimer = setTimeout(showDrillSummary, drillGraceMs);
@@ -631,23 +639,29 @@ function recordRound(summary: StatsSummary): void {
 function showDrillSummary(): void {
   drillEndTimer = null;
   drillOver = true;
-  const mode = scoreModeNow();
   const summary = summarize(stats);
+  const earlier = history; // before this round joins it
   recordRound(summary);
-  const summaryRows = drillSummaryRows(summary, mode, videoCanvas.mirrored, roundTotalSec);
-  byId('drill-score', HTMLElement).textContent = summaryRows[0]?.[1] ?? '0';
-  const rows = byId('drill-rows', HTMLElement);
-  rows.replaceChildren();
-  for (const [label, value] of summaryRows.slice(1)) {
-    const dt = document.createElement('dt');
-    dt.textContent = label;
-    const dd = document.createElement('dd');
-    dd.textContent = value;
-    rows.append(dt, dd);
-  }
-  byId('drill-score-label', HTMLElement).textContent = summaryRows[0]?.[0] ?? '';
-  drillSummaryEl.hidden = false;
-  byId('drill-again', HTMLButtonElement).focus(); // so the keyboard can reach the card
+  const video = activeSource?.video;
+  drillSummaryEl.hidden = false; // first: the charts are drawn at their size on screen
+  dashboard.show({
+    throws: roundThrows,
+    endSec: roundEndSec,
+    durationSec: roundTotalSec,
+    plannedSec: roundPlannedSec,
+    difficulty: roundDifficulty,
+    history: earlier,
+    summary,
+    mode: scoreModeNow(),
+    mirrored: videoCanvas.mirrored,
+    targets: targets.circles,
+    frame: roundStill ?? {
+      widthPx: video?.videoWidth || canvas.width,
+      heightPx: video?.videoHeight || canvas.height,
+    },
+    stillUrl: roundStill?.canvas.toDataURL('image/jpeg', 0.85) ?? null,
+  });
+  byId('drill-again', HTMLButtonElement).focus(); // so the keyboard can reach the dashboard
   videoCanvas.draw();
 }
 function beginDrill(): void {
@@ -655,6 +669,8 @@ function beginDrill(): void {
   roundStartMs = performance.now();
   roundPlannedSec = seconds;
   roundDifficulty = difficulty;
+  roundTimeline.reset();
+  roundStill = activeSource === null ? null : captureStill(activeSource.video);
   if (seconds === 0) {
     untimedRun = true;
     return;
@@ -935,7 +951,8 @@ scheduler.onFrame((frame) => {
     resetPeakCounts(); // the HUD counts are for this pass of the clip
     // A clip's seek or loop starts a new pass; a camera has no such thing, so its session goes on.
     // (not mid-round: a clip shorter than the round loops, and the round counts all of it)
-    if (activeSource?.kind === 'file' && !drillClock.running) resetStats();
+    const inRound = drillClock.running || untimedRun || drillEndTimer !== null;
+    if (activeSource?.kind === 'file' && !inRound) resetStats();
     trackLog.note(frame.mediaTimeSec, 'discontinuity');
     roiClient.cancel(); // its answer is about the old moment
     ringError.reset();
@@ -956,6 +973,7 @@ scheduler.onFrame((frame) => {
   }
   const trackStartMs = performance.now();
   lastFrameSec = frame.mediaTimeSec;
+  roundTimeline.advance(frame.mediaTimeSec, frame.discontinuity);
   tracker.advance(frame.mediaTimeSec);
   trackLog.frame(frame.mediaTimeSec, tracker.tracks);
   const scored = scorePeaks(frame.mediaTimeSec);
@@ -1029,6 +1047,7 @@ function scorePeaks(tSec: number): { tSec: number }[] {
     });
     feedback.add(result);
     stats = addResult(stats, result);
+    roundThrows.push(roundThrow(result, roundTimeline));
     renderStats();
     if (result.hit) audio.playHit(result.score);
     // The side as drawn: the mirrored display swaps the video-space sides.

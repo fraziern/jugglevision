@@ -1,4 +1,3 @@
-import { formatClock } from '../game/drill';
 import type { Side } from '../game/hits';
 import type { ScoreMode, SideSummary, StatsSummary } from '../game/stats';
 
@@ -60,26 +59,6 @@ export function scoreboardText(
         ? ''
         : `${String(summary.hits)}/${String(summary.scored)} hit · streak ${String(summary.streak)}`,
   };
-}
-
-/** The end-of-round card (SPEC 5.4): the score by the chosen mode, then the round's numbers. */
-export function drillSummaryRows(
-  summary: StatsSummary,
-  mode: ScoreMode,
-  mirrored: boolean,
-  totalSec = 0,
-): [string, string][] {
-  const board = scoreboardText(summary, mode, mirrored);
-  const rows = Object.fromEntries(statsRows(summary, mirrored));
-  return [
-    [mode === 'hits' ? 'hits' : 'points', String(board.value)],
-    ['time', formatClock(Math.round(totalSec))],
-    ['throws', rows['throws'] ?? '–'],
-    ['accuracy', rows['accuracy'] ?? '–'],
-    ['best streak', String(summary.bestStreak)],
-    ['left circle', rows['left circle'] ?? '–'],
-    ['right circle', rows['right circle'] ?? '–'],
-  ];
 }
 
 /** Aligned "label  value" lines, as the HUD writes them. */
